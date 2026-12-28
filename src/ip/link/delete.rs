@@ -42,10 +42,10 @@ impl LinkDeleteCommand {
         match conf.target {
             DeleteTarget::Device(name) => {
                 let ifindex = get_ifindex_by_name(&handle, &name).await?;
-                handle.link().del(ifindex).execute().await?;
+                handle.link().del_ifindex(ifindex).execute().await?;
             }
             DeleteTarget::Group(group) => {
-                let mut links = handle.link().get().execute();
+                let mut links = handle.link().dump().execute();
                 while let Some(link) = links.try_next().await? {
                     let group_val = link
                         .attributes
@@ -63,7 +63,11 @@ impl LinkDeleteCommand {
                         .unwrap_or(0);
 
                     if group_val == group {
-                        handle.link().del(link.header.index).execute().await?;
+                        handle
+                            .link()
+                            .del_ifindex(link.header.index)
+                            .execute()
+                            .await?;
                     }
                 }
             }
@@ -150,7 +154,7 @@ async fn get_ifindex_by_name(
     handle: &rtnetlink::Handle,
     name: &str,
 ) -> Result<u32, CliError> {
-    let mut links = handle.link().get().execute();
+    let mut links = handle.link().dump().execute();
     while let Some(link) = links.try_next().await? {
         let link_name = link.attributes.iter().find_map(|a| {
             if let rtnetlink::packet_route::link::LinkAttribute::IfName(n) = a {

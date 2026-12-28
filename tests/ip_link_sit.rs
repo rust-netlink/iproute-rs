@@ -5,14 +5,14 @@ use self::common::{NetnsGuard, with_netns};
 
 const SIT_NAME: &str = "tdmy-sit0";
 
-/// Creating a SIT tunnel without explicit local/remote fails with
-/// "File exists" because the kernel creates a default `sit0` device
-/// with those default parameters. All SIT test cases must specify at
-/// least `local` and `remote`.
-///
-/// The `external` (collect_metadata) mode cannot be tested because the
-/// kernel allows only one collect_metadata tunnel per netns, and sit0
-/// already occupies that slot.
+// Creating a SIT tunnel without explicit local/remote fails with
+// "File exists" because the kernel creates a default `sit0` device
+// with those default parameters. All SIT test cases must specify at
+// least `local` and `remote`.
+//
+// The `external` (collect_metadata) mode cannot be tested because the
+// kernel allows only one collect_metadata tunnel per netns, and sit0
+// already occupies that slot.
 
 #[test]
 fn test_sit_create_and_show_with_local_remote() {

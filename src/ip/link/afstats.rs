@@ -49,7 +49,7 @@ fn print_afstats_help() {
 async fn build_ifindex_map(
     handle: &mut rtnetlink::Handle,
 ) -> Result<HashMap<u32, String>, CliError> {
-    let mut links = handle.link().get().execute();
+    let mut links = handle.link().dump().execute();
     let mut map = HashMap::new();
     while let Some(link) = links.try_next().await? {
         let name = link
@@ -346,7 +346,7 @@ pub(crate) async fn handle_afstats(
 
     let mut afstats_req = handle.link().afstats();
     if let Some(idx) = filter_dev_ifindex {
-        afstats_req = afstats_req.match_index(idx);
+        afstats_req = afstats_req.match_ifindex(idx);
     }
     let mut response = afstats_req.execute();
 
@@ -360,7 +360,7 @@ pub(crate) async fn handle_afstats(
         }
 
         let has_afspec = stats.attributes.iter().any(|attr| {
-            matches!(attr, StatsAttribute::AfSpec(afspec) if !afspec.0.is_empty())
+            matches!(attr, StatsAttribute::AfSpec(afspec) if !afspec.is_empty())
         });
         if !has_afspec {
             continue;
@@ -373,7 +373,7 @@ pub(crate) async fn handle_afstats(
 
         let mpls = stats.attributes.iter().find_map(|attr| {
             if let StatsAttribute::AfSpec(afspec) = attr {
-                afspec.0.iter().find_map(|stat| match stat {
+                afspec.iter().find_map(|stat| match stat {
                     stats::AfSpecStat::Mpls(m) => Some(build_mpls_json(m)),
                     _ => None,
                 })

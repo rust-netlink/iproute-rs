@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 
 use iproute_rs::CliError;
-use nl_l2tp::{L2tpSession, L2tpTunnel};
+use nl_l2tp::{
+    L2tpCookie, L2tpIfName, L2tpPeerCookie, L2tpPeerSessionId,
+    L2tpPeerTunnelId, L2tpSession, L2tpTunnel,
+};
 
 use super::parm::{Parm, missarg, parse_options};
 
@@ -33,7 +36,7 @@ async fn send_add(parm: &Parm) -> Result<(), CliError> {
         return Err(missarg("peer_tunnel_id"));
     }
 
-    let (connection, mut handle, _) = nl_l2tp::new_connection()?;
+    let (connection, handle, _) = nl_l2tp::new_connection()?;
     tokio::spawn(connection);
 
     if parm.tunnel {
@@ -53,7 +56,8 @@ async fn send_add(parm: &Parm) -> Result<(), CliError> {
         }
 
         let mut config = L2tpTunnel::new(parm.tunnel_id);
-        config.peer_tunnel_id = Some(parm.peer_tunnel_id);
+        config.peer_tunnel_id =
+            Some(L2tpPeerTunnelId::new(parm.peer_tunnel_id));
         config.encap = Some(parm.encap);
         config.local = parm.local;
         config.peer = parm.peer;
@@ -69,14 +73,31 @@ async fn send_add(parm: &Parm) -> Result<(), CliError> {
 
     if parm.session {
         let mut config = L2tpSession::new(parm.tunnel_id, parm.session_id);
-        config.peer_tunnel_id = Some(parm.peer_tunnel_id);
-        config.peer_session_id = Some(parm.peer_session_id);
-        config.ifname = parm.ifname.clone();
-        config.cookie = parm.cookie.clone();
-        config.peer_cookie = parm.peer_cookie.clone();
+        config.peer_tunnel_id =
+            Some(L2tpPeerTunnelId::new(parm.peer_tunnel_id));
+        config.peer_session_id =
+            Some(L2tpPeerSessionId::new(parm.peer_session_id));
+        config.ifname = parm
+            .ifname
+            .as_deref()
+            .map(L2tpIfName::from_str_ref)
+            .transpose()
+            .map_err(|e| CliError::from(format!("{e}")))?;
+        config.cookie = parm
+            .cookie
+            .as_deref()
+            .map(L2tpCookie::new)
+            .transpose()
+            .map_err(|e| CliError::from(format!("{e}")))?;
+        config.peer_cookie = parm
+            .peer_cookie
+            .as_deref()
+            .map(L2tpPeerCookie::new)
+            .transpose()
+            .map_err(|e| CliError::from(format!("{e}")))?;
         config.recv_seq = parm.recv_seq;
         config.send_seq = parm.send_seq;
-        config.l2spec_type = parm.l2spec_type;
+        config.l2spec_type = parm.l2spec_type.into();
         config.l2spec_len = parm.l2spec_len;
         handle.add_session(&config).await?;
     }
@@ -96,7 +117,7 @@ async fn send_delete(parm: &Parm) -> Result<(), CliError> {
         return Err(missarg("session_id"));
     }
 
-    let (connection, mut handle, _) = nl_l2tp::new_connection()?;
+    let (connection, handle, _) = nl_l2tp::new_connection()?;
     tokio::spawn(connection);
 
     if parm.session_id != 0 {

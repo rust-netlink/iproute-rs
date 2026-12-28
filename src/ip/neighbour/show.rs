@@ -336,7 +336,7 @@ async fn get_links(
     handle: &Handle,
     dev_filter: Option<&str>,
 ) -> Result<(BTreeMap<u32, String>, HashMap<String, u32>), CliError> {
-    let mut links_get_handler = handle.link().get();
+    let mut links_get_handler = handle.link().dump();
 
     if let Some(dev_filter) = dev_filter {
         links_get_handler = links_get_handler.match_name(dev_filter);
@@ -370,9 +370,9 @@ pub(crate) async fn handle_show(
     let (link_names, link_indicies) =
         get_links(&handle, args.dev_filter).await?;
 
-    let mut neighbours_get_handle = handle.neighbours().get();
+    let mut neighbours_get_handle = handle.neighbour().dump();
     if args.proxy {
-        neighbours_get_handle = neighbours_get_handle.proxies();
+        neighbours_get_handle = neighbours_get_handle.proxy();
 
         // When listing proxy entries, iproute2 ignores this filter.
         // We must override it because all parps are nud=none, but we hide it by
@@ -420,7 +420,7 @@ pub(crate) async fn handle_show(
         match args.nud_filter {
             NudFilter::Default => {
                 if nl_msg.header.state == NeighbourState::None
-                    || nl_msg.header.state == NeighbourState::Noarp
+                    || nl_msg.header.state == NeighbourState::NoArp
                 {
                     continue;
                 }

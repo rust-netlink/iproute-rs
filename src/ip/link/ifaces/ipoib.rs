@@ -34,7 +34,8 @@ impl From<&[InfoIpoib]> for CliLinkInfoDataIpoib {
                     mode = Some(ipoib_mode_to_str(*m));
                 }
                 InfoIpoib::UmCast(v) => {
-                    umcast = Some(format!("{:04x}", v));
+                    umcast =
+                        Some(format!("{:04x}", if *v { 1u16 } else { 0u16 }));
                 }
                 _ => {}
             }
@@ -111,7 +112,7 @@ fn apply_ipoib_args<'a>(
                         "ipoib: umcast requires a value",
                     ));
                 };
-                builder = builder.umcast(parse_u16_hex(v, "umcast")?);
+                builder = builder.umcast(parse_u16_hex(v, "umcast")? != 0);
             }
             _ => {
                 return Err(CliError::from(format!(
@@ -198,7 +199,7 @@ mod tests {
         assert!(infos.contains(&LinkInfo::Data(InfoData::Ipoib(vec![
             InfoIpoib::Pkey(0x8001),
             InfoIpoib::Mode(IpoibMode::Datagram),
-            InfoIpoib::UmCast(1),
+            InfoIpoib::UmCast(true),
         ]))));
     }
 
@@ -236,7 +237,7 @@ mod tests {
         let infos = vec![
             InfoIpoib::Pkey(0x8001),
             InfoIpoib::Mode(IpoibMode::Connected),
-            InfoIpoib::UmCast(1),
+            InfoIpoib::UmCast(true),
         ];
         let data = CliLinkInfoDataIpoib::from(infos.as_slice());
         assert_eq!(data.pkey.as_deref(), Some("0x8001"));
@@ -249,7 +250,7 @@ mod tests {
         let infos = vec![
             InfoIpoib::Pkey(0x8001),
             InfoIpoib::Mode(IpoibMode::Connected),
-            InfoIpoib::UmCast(1),
+            InfoIpoib::UmCast(true),
         ];
         let data = CliLinkInfoDataIpoib::from(infos.as_slice());
         let display = format!("{data}");

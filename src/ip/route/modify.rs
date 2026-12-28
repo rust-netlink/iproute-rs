@@ -14,10 +14,11 @@ use rtnetlink::{
     },
     packet_route::{
         AddressFamily, RouteNetlinkMessage,
+        link::{ErSpanDir, ErSpanVersion},
         route::{
             Ioam6TraceHdr, Ipv6RoutingType, RouteAddress, RouteAttribute,
-            RouteErspanOpt, RouteGeneveOpt, RouteIoam6Tunnel, RouteIp6Tunnel,
-            RouteIpTunnel, RouteLwEnCapType, RouteLwTunnelEncap,
+            RouteErSpanOpt, RouteGeneveOpt, RouteIoam6Tunnel, RouteIp6Tunnel,
+            RouteIpTunnel, RouteLwEncapType, RouteLwTunnelEncap,
             RouteLwTunnelOpt, RouteMessage, RouteMplsIpTunnel,
             RouteMplsTtlPropagation, RoutePreference, RouteProtocol,
             RouteRplIpTunnel, RouteScope, RouteSeg6IpTunnel,
@@ -42,7 +43,7 @@ enum RouteModifyOp {
 }
 
 async fn send_route_request(
-    mut handle: rtnetlink::Handle,
+    handle: rtnetlink::Handle,
     msg: RouteMessage,
     op: RouteModifyOp,
 ) -> Result<(), CliError> {
@@ -92,7 +93,7 @@ async fn handle_modify(
     let need_onlink = config.onlink
         || (msg.header.scope == RouteScope::Link && config.via.is_some());
     if need_onlink {
-        msg.header.flags |= rtnetlink::packet_route::route::RouteFlags::Onlink;
+        msg.header.flags |= rtnetlink::packet_route::route::RouteFlags::OnLink;
     }
 
     send_route_request(handle, msg, op).await
@@ -118,17 +119,19 @@ fn build_tunnel_opts(opts: &[RouteEncapOpt]) -> Vec<RouteLwTunnelOpt> {
                 dir,
                 hwid,
             } => {
-                let mut erspan_opts = vec![RouteErspanOpt::Ver(*ver)];
+                let mut erspan_opts =
+                    vec![RouteErSpanOpt::Ver(ErSpanVersion::from(*ver))];
                 if let Some(index) = index {
-                    erspan_opts.push(RouteErspanOpt::Index(*index));
+                    erspan_opts.push(RouteErSpanOpt::Index(*index));
                 }
                 if let Some(dir) = dir {
-                    erspan_opts.push(RouteErspanOpt::Dir(*dir));
+                    erspan_opts
+                        .push(RouteErSpanOpt::Dir(ErSpanDir::from(*dir)));
                 }
                 if let Some(hwid) = hwid {
-                    erspan_opts.push(RouteErspanOpt::Hwid(*hwid));
+                    erspan_opts.push(RouteErSpanOpt::HwId(*hwid));
                 }
-                ret.push(RouteLwTunnelOpt::Erspan(erspan_opts));
+                ret.push(RouteLwTunnelOpt::ErSpan(erspan_opts));
             }
         }
     }
@@ -138,7 +141,7 @@ fn build_tunnel_opts(opts: &[RouteEncapOpt]) -> Vec<RouteLwTunnelOpt> {
 fn build_encap(
     encap: &RouteEncapConfig,
     ifindexes: &HashMap<String, u32>,
-) -> Result<(RouteLwEnCapType, Vec<RouteLwTunnelEncap>), CliError> {
+) -> Result<(RouteLwEncapType, Vec<RouteLwTunnelEncap>), CliError> {
     let mut attrs = Vec::new();
 
     let encap_type = match encap {
@@ -151,7 +154,7 @@ fn build_encap(
                     *ttl,
                 )));
             }
-            RouteLwEnCapType::Mpls
+            RouteLwEncapType::Mpls
         }
         RouteEncapConfig::Ip {
             id,
@@ -188,7 +191,7 @@ fn build_encap(
                     build_tunnel_opts(opts),
                 )));
             }
-            RouteLwEnCapType::Ip
+            RouteLwEncapType::Ip
         }
         RouteEncapConfig::Ip6 {
             id,
@@ -213,7 +216,7 @@ fn build_encap(
                 )));
             }
             if let Some(hoplimit) = hoplimit {
-                attrs.push(RouteLwTunnelEncap::Ip6(RouteIp6Tunnel::Hoplimit(
+                attrs.push(RouteLwTunnelEncap::Ip6(RouteIp6Tunnel::HopLimit(
                     *hoplimit,
                 )));
             }
@@ -230,7 +233,7 @@ fn build_encap(
                     build_tunnel_opts(opts),
                 )));
             }
-            RouteLwEnCapType::Ip6
+            RouteLwEncapType::Ip6
         }
         RouteEncapConfig::Seg6 {
             mode,
@@ -241,12 +244,16 @@ fn build_encap(
         } => {
             let mut header = Seg6Header::default();
             header.mode = *mode;
-            header.hmac = *hmac;
+            if let Some(hmac) = hmac {
+                header.set_hmac(*hmac);
+            }
             header.segments = segs.clone();
             // `iproute2` appends a zeroed segment to the SRH of inline mode.
             if *mode == Seg6Mode::Inline {
                 header.segments.push(Ipv6Addr::UNSPECIFIED);
             }
+            header.segments_left =
+                header.segments.len().saturating_sub(1) as u8;
             attrs.push(RouteLwTunnelEncap::Seg6(RouteSeg6IpTunnel::Seg6(
                 header,
             )));
@@ -260,17 +267,14 @@ fn build_encap(
                     *lookup,
                 )));
             }
-            RouteLwEnCapType::Seg6
+            RouteLwEncapType::Seg6
         }
         RouteEncapConfig::Rpl { segs } => {
-            // `iproute2` stores the segments in reverse order and sets the
-            // `segments_left` field to the number of segments.
             let mut srh = RplSrh::default();
             srh.routing_type = Ipv6RoutingType::Rpl;
-            srh.segments_left = segs.len() as u8;
-            srh.segments = segs.iter().rev().copied().collect();
+            srh.segments = segs.clone();
             attrs.push(RouteLwTunnelEncap::Rpl(RouteRplIpTunnel::Srh(srh)));
-            RouteLwEnCapType::Rpl
+            RouteLwEncapType::Rpl
         }
         RouteEncapConfig::Ioam6 {
             freq_k,
@@ -307,7 +311,7 @@ fn build_encap(
             attrs.push(RouteLwTunnelEncap::Ioam6(RouteIoam6Tunnel::Trace(
                 trace,
             )));
-            RouteLwEnCapType::Ioam6
+            RouteLwEncapType::Ioam6
         }
         RouteEncapConfig::Xfrm { if_id, link_dev } => {
             attrs.push(RouteLwTunnelEncap::Xfrm(RouteXfrmTunnel::IfId(*if_id)));
@@ -319,7 +323,7 @@ fn build_encap(
                     index,
                 )));
             }
-            RouteLwEnCapType::Xfrm
+            RouteLwEncapType::Xfrm
         }
         RouteEncapConfig::Seg6Local {
             action,
@@ -374,7 +378,7 @@ fn build_encap(
                     attrs.push(RouteLwTunnelEncap::Seg6Local(attr));
                 }
             }
-            RouteLwEnCapType::Seg6Local
+            RouteLwEncapType::Seg6Local
         }
     };
 
@@ -393,7 +397,7 @@ pub(crate) fn build_route_message(
 
     msg.header.protocol = RouteProtocol::Boot;
     msg.header.scope = if is_delete {
-        RouteScope::NoWhere
+        RouteScope::Nowhere
     } else {
         RouteScope::Universe
     };
@@ -475,7 +479,7 @@ pub(crate) fn build_route_message(
 
     if let Some(ref labels) = config.mpls_newdst {
         msg.attributes
-            .push(RouteAttribute::NewDestination(labels.clone()));
+            .push(RouteAttribute::NewDestinationLabels(labels.clone()));
     }
 
     if let Some(ref addr) = config.prefsrc {
@@ -547,9 +551,7 @@ pub(crate) fn build_route_message(
         for nh in &config.nexthops {
             let mut builder = RouteNextHopBuilder::new(family);
             if let Some(ref addr) = nh.via {
-                builder = builder
-                    .via(*addr)
-                    .map_err(|e| CliError::from(format!("{e}")))?;
+                builder = builder.via(*addr);
             }
 
             if let Some(ref dev) = nh.dev {
@@ -596,7 +598,7 @@ pub(crate) fn build_route_message(
             RouteScope::Link
         } else if kind == RouteType::Unicast || kind == RouteType::Unspec {
             if is_delete {
-                RouteScope::NoWhere
+                RouteScope::Nowhere
             } else if config.via.is_none()
                 && config.nexthops.is_empty()
                 && config.nhid.unwrap_or(0) == 0

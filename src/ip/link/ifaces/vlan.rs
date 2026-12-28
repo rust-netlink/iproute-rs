@@ -32,7 +32,8 @@ impl From<&[InfoVlan]> for CliLinkInfoDataVlan {
         for nla in info {
             match nla {
                 InfoVlan::Id(v) => id = *v,
-                InfoVlan::Flags((flags_val, _)) => {
+                InfoVlan::Flags(flags_val) => {
+                    let flags_val = &flags_val.flags;
                     if flags_val.contains(VlanFlags::ReorderHdr) {
                         flags.push("REORDER_HDR".to_string());
                     }
@@ -52,15 +53,21 @@ impl From<&[InfoVlan]> for CliLinkInfoDataVlan {
                 InfoVlan::Protocol(v) => protocol = v.to_string(),
                 InfoVlan::IngressQos(mappings) => {
                     for mapping in mappings {
-                        if let VlanQosMapping::Mapping(from, to) = mapping {
-                            ingress_qos.push(format!("{from}:{to}"));
+                        if let VlanQosMapping::Mapping(mapping) = mapping {
+                            ingress_qos.push(format!(
+                                "{}:{}",
+                                mapping.from, mapping.to
+                            ));
                         }
                     }
                 }
                 InfoVlan::EgressQos(mappings) => {
                     for mapping in mappings {
-                        if let VlanQosMapping::Mapping(from, to) = mapping {
-                            egress_qos.push(format!("{from}:{to}"));
+                        if let VlanQosMapping::Mapping(mapping) = mapping {
+                            egress_qos.push(format!(
+                                "{}:{}",
+                                mapping.from, mapping.to
+                            ));
                         }
                     }
                 }
@@ -143,11 +150,11 @@ fn apply_vlan_args<'a>(
             }
             "ingress-qos-map" => {
                 let (from, to) = parse_qos_map(v)?;
-                ingress_qos.push(QosMapping { from, to });
+                ingress_qos.push(QosMapping::new(from, to));
             }
             "egress-qos-map" => {
                 let (from, to) = parse_qos_map(v)?;
-                egress_qos.push(QosMapping { from, to });
+                egress_qos.push(QosMapping::new(from, to));
             }
             _ => {
                 return Err(CliError::from(format!(

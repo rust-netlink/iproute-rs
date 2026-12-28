@@ -7,13 +7,14 @@ use iproute_rs::{CanDisplay, CanOutput, CliColor, write_with_color};
 use rtnetlink::packet_route::{
     AddressFamily,
     route::{
-        RouteAttribute, RouteCacheInfo, RouteErspanOpt, RouteFlags,
-        RouteHeader, RouteIoam6Tunnel, RouteIp6Tunnel, RouteIpTunnel,
-        RouteLwEnCapType, RouteLwTunnelEncap, RouteLwTunnelOpt, RouteMessage,
-        RouteMetric, RouteMplsIpTunnel, RouteMplsTtlPropagation,
-        RouteNextHopFlags, RoutePreference, RouteProtocol, RouteRplIpTunnel,
-        RouteScope, RouteSeg6IpTunnel, RouteSeg6LocalTunnel, RouteType,
-        RouteVia, RouteVxlanOpt, RouteXfrmTunnel, Seg6LocalAction, Seg6Mode,
+        RouteAddress, RouteAttribute, RouteCacheInfo, RouteErSpanOpt,
+        RouteFlags, RouteHeader, RouteIoam6Tunnel, RouteIp6Tunnel,
+        RouteIpTunnel, RouteLwEncapType, RouteLwTunnelEncap, RouteLwTunnelOpt,
+        RouteMessage, RouteMetric, RouteMplsIpTunnel, RouteMplsTtlPropagation,
+        RouteNextHopAttribute, RouteNextHopFlags, RoutePreference,
+        RouteProtocol, RouteRplIpTunnel, RouteScope, RouteSeg6IpTunnel,
+        RouteSeg6LocalTunnel, RouteType, RouteVia, RouteVxlanOpt,
+        RouteXfrmTunnel, Seg6LocalAction, Seg6Mode,
     },
 };
 use serde::Serialize;
@@ -21,7 +22,7 @@ use serde::Serialize;
 use crate::CliError;
 
 // `iproute2` converts the route cache jiffies using `get_user_hz()`.
-const USER_HZ: u32 = 100;
+const USER_HZ: i32 = 100;
 
 fn hex_encode(data: &[u8]) -> String {
     data.iter().map(|b| format!("{b:02x}")).collect()
@@ -108,7 +109,7 @@ impl CliRouteCacheInfo {
             expires: if cache_info.expires == 0 {
                 None
             } else {
-                Some(cache_info.expires / USER_HZ)
+                Some((cache_info.expires / USER_HZ) as u32)
             },
             error: if cache_info.error == 0 {
                 None
@@ -253,10 +254,10 @@ fn seg6_mode_to_string(mode: Seg6Mode) -> String {
     }
 }
 
-fn encap_type_to_string(encap_type: &RouteLwEnCapType) -> String {
+fn encap_type_to_string(encap_type: &RouteLwEncapType) -> String {
     match encap_type {
         // iproute2 spells the SRv6 local encapsulation `seg6local`.
-        RouteLwEnCapType::Seg6Local => "seg6local".to_string(),
+        RouteLwEncapType::Seg6Local => "seg6local".to_string(),
         _ => encap_type.to_string(),
     }
 }
@@ -314,7 +315,7 @@ fn seg6local_action_to_string(action: Seg6LocalAction) -> String {
 
 impl CliRouteEncap {
     fn new(
-        encap_type: &RouteLwEnCapType,
+        encap_type: &RouteLwEncapType,
         encap: &[RouteLwTunnelEncap],
         link_map: &HashMap<u32, String>,
     ) -> Self {
@@ -340,7 +341,7 @@ impl CliRouteEncap {
                 }
                 RouteLwTunnelEncap::Seg6(RouteSeg6IpTunnel::Seg6(header)) => {
                     ret.mode = Some(seg6_mode_to_string(header.mode));
-                    ret.hmac = header.hmac;
+                    ret.hmac = header.hmac_key_id();
                     ret.segs_count = Some(header.segments.len() as u8);
                     ret.segs = Some(
                         header
@@ -357,11 +358,10 @@ impl CliRouteEncap {
                     ret.lookup = Some(route_table_u32_to_string(*table))
                 }
                 RouteLwTunnelEncap::Rpl(RouteRplIpTunnel::Srh(srh)) => {
-                    ret.segs_count = Some(srh.segments_left);
+                    ret.segs_count = Some(srh.segments.len() as u8);
                     ret.segs = Some(
                         srh.segments
                             .iter()
-                            .rev()
                             .map(|segment| segment.to_string())
                             .collect(),
                     );
@@ -397,7 +397,7 @@ impl CliRouteEncap {
                 RouteLwTunnelEncap::Ip6(RouteIp6Tunnel::Destination(dst)) => {
                     ret.dst = Some(dst.to_string())
                 }
-                RouteLwTunnelEncap::Ip6(RouteIp6Tunnel::Hoplimit(hoplimit)) => {
+                RouteLwTunnelEncap::Ip6(RouteIp6Tunnel::HopLimit(hoplimit)) => {
                     ret.hoplimit = Some(*hoplimit)
                 }
                 RouteLwTunnelEncap::Ip6(RouteIp6Tunnel::Tc(tc)) => {
@@ -449,20 +449,20 @@ impl CliRouteEncap {
                                     }
                                 }
                             }
-                            RouteLwTunnelOpt::Erspan(erspan_opts) => {
+                            RouteLwTunnelOpt::ErSpan(erspan_opts) => {
                                 let mut erspan = CliErspanOpt::default();
                                 for opt in erspan_opts {
                                     match opt {
-                                        RouteErspanOpt::Ver(v) => {
-                                            erspan.ver = *v
+                                        RouteErSpanOpt::Ver(v) => {
+                                            erspan.ver = u8::from(*v)
                                         }
-                                        RouteErspanOpt::Index(v) => {
+                                        RouteErSpanOpt::Index(v) => {
                                             erspan.index = *v
                                         }
-                                        RouteErspanOpt::Dir(v) => {
-                                            erspan.dir = *v
+                                        RouteErSpanOpt::Dir(v) => {
+                                            erspan.dir = u8::from(*v)
                                         }
-                                        RouteErspanOpt::Hwid(v) => {
+                                        RouteErSpanOpt::HwId(v) => {
                                             erspan.hwid = *v
                                         }
                                         _ => (),
@@ -502,15 +502,10 @@ impl CliRouteEncap {
                 RouteLwTunnelEncap::Seg6Local(RouteSeg6LocalTunnel::Srh(
                     srh,
                 )) => {
-                    // iproute2 prints the segments from the first segment
-                    // down to the last one.
-                    let count = usize::from(srh.first_segment) + 1;
                     ret.srh = Some(CliRouteEncapSrh {
                         segs: srh
                             .segments
                             .iter()
-                            .take(count)
-                            .rev()
                             .map(|segment| segment.to_string())
                             .collect(),
                     });
@@ -780,23 +775,24 @@ impl CliRouteMetrics {
                 RouteMetric::RttVar(v) => ret.rttvar = Some(v / 4),
                 RouteMetric::SsThresh(v) => ret.ssthresh = Some(*v),
                 RouteMetric::Cwnd(v) => ret.cwnd = Some(*v),
-                RouteMetric::Advmss(v) => ret.advmss = Some(*v),
+                RouteMetric::AdvMss(v) => ret.advmss = Some(*v),
                 RouteMetric::Reordering(v) => ret.reordering = Some(*v),
-                RouteMetric::Hoplimit(v) => {
+                RouteMetric::HopLimit(v) => {
                     if *v != u32::MAX {
                         ret.hoplimit = Some(*v);
                     }
                 }
                 RouteMetric::InitCwnd(v) => ret.initcwnd = Some(*v),
                 RouteMetric::Features(v) => {
-                    if v & RTAX_FEATURE_ECN != 0 {
+                    let bits = v.bits();
+                    if bits & RTAX_FEATURE_ECN != 0 {
                         ret.ecn = Some(true);
                     }
-                    if v & RTAX_FEATURE_TCP_USEC_TS != 0 {
+                    if bits & RTAX_FEATURE_TCP_USEC_TS != 0 {
                         ret.tcp_usec_ts = Some(true);
                     }
                     let remaining =
-                        v & !(RTAX_FEATURE_ECN | RTAX_FEATURE_TCP_USEC_TS);
+                        bits & !(RTAX_FEATURE_ECN | RTAX_FEATURE_TCP_USEC_TS);
                     if remaining != 0 {
                         ret.features = Some(format!("0x{remaining:x}"));
                     }
@@ -804,7 +800,7 @@ impl CliRouteMetrics {
                 RouteMetric::RtoMin(v) => ret.rto_min = Some(*v),
                 RouteMetric::InitRwnd(v) => ret.initrwnd = Some(*v),
                 RouteMetric::QuickAck(v) => ret.quickack = Some(*v),
-                RouteMetric::FastopenNoCookie(v) => {
+                RouteMetric::FastOpenNoCookie(v) => {
                     ret.fastopen_no_cookie = Some(*v)
                 }
                 _ => (),
@@ -853,15 +849,15 @@ fn route_metric_index(metric: &RouteMetric) -> Option<(u16, u32)> {
         RouteMetric::RttVar(value) => (5, *value),
         RouteMetric::SsThresh(value) => (6, *value),
         RouteMetric::Cwnd(value) => (7, *value),
-        RouteMetric::Advmss(value) => (8, *value),
+        RouteMetric::AdvMss(value) => (8, *value),
         RouteMetric::Reordering(value) => (9, *value),
-        RouteMetric::Hoplimit(value) => (10, *value),
+        RouteMetric::HopLimit(value) => (10, *value),
         RouteMetric::InitCwnd(value) => (11, *value),
-        RouteMetric::Features(value) => (12, *value),
+        RouteMetric::Features(value) => (12, value.bits()),
         RouteMetric::RtoMin(value) => (13, *value),
         RouteMetric::InitRwnd(value) => (14, *value),
         RouteMetric::QuickAck(value) => (15, *value),
-        RouteMetric::FastopenNoCookie(value) => (17, *value),
+        RouteMetric::FastOpenNoCookie(value) => (17, *value),
         // `RTAX_LOCK` is handled separately, `RTAX_CC_ALGO` is a string and
         // not supported yet.
         RouteMetric::Lock(_)
@@ -876,7 +872,7 @@ fn route_metrics_to_string(metrics: &[RouteMetric]) -> String {
 
     let mut buf = String::new();
     let lock = metrics.iter().find_map(|metric| match metric {
-        RouteMetric::Lock(value) => Some(*value),
+        RouteMetric::Lock(value) => Some(value.bits()),
         _ => None,
     });
 
@@ -886,7 +882,7 @@ fn route_metrics_to_string(metrics: &[RouteMetric]) -> String {
                 .filter(|(metric_index, _)| metric_index == index)
                 .map(|(_, value)| value)
         });
-        let locked = lock.is_some_and(|lock| lock & (1 << index) != 0);
+        let locked = lock.is_some_and(|lock| lock & (1u32 << index) != 0);
         if value.is_none() && !locked {
             continue;
         }
@@ -937,15 +933,15 @@ pub(crate) struct CliRouteNextHop {
 
 const ROUTE_FLAG_DATA: &[(&str, RouteFlags)] = &[
     ("dead", RouteFlags::Dead),
-    ("onlink", RouteFlags::Onlink),
+    ("onlink", RouteFlags::OnLink),
     ("pervasive", RouteFlags::Pervasive),
     ("offload", RouteFlags::Offload),
     ("trap", RouteFlags::Trap),
     ("notify", RouteFlags::Notify),
-    ("linkdown", RouteFlags::Linkdown),
+    ("linkdown", RouteFlags::LinkDown),
     ("unresolved", RouteFlags::Unresolved),
-    ("rt_offload", RouteFlags::RtOffload),
-    ("rt_trap", RouteFlags::RtTrap),
+    ("rt_offload", RouteFlags::RouteOffload),
+    ("rt_trap", RouteFlags::RouteTrap),
     ("offload_failed", RouteFlags::OffloadFailed),
 ];
 
@@ -1039,7 +1035,7 @@ fn route_scope_to_string(s: RouteScope) -> String {
         RouteScope::Site => "site".into(),
         RouteScope::Link => "link".into(),
         RouteScope::Host => "host".into(),
-        RouteScope::NoWhere => "nowhere".into(),
+        RouteScope::Nowhere => "nowhere".into(),
         RouteScope::Other(v) => v.to_string(),
         _ => "unknown".into(),
     }
@@ -1164,7 +1160,7 @@ pub(crate) fn parse_nl_msg_to_route(
     let mut iif_index: Option<u32> = None;
     // `RTA_ENCAP_TYPE` may be sent after `RTA_ENCAP`.
     let mut encap_attrs: Option<Vec<RouteLwTunnelEncap>> = None;
-    let mut encap_type_attr: Option<RouteLwEnCapType> = None;
+    let mut encap_type_attr: Option<RouteLwEncapType> = None;
 
     for nla in nl_msg.attributes.clone() {
         match nla {
@@ -1229,10 +1225,15 @@ pub(crate) fn parse_nl_msg_to_route(
                         family: "inet6".to_string(),
                         host: a.to_string(),
                     },
-                    RouteVia::Other((family, v)) => CliRouteVia {
-                        family: af_family_to_string(family),
-                        host: hex_encode(&v),
-                    },
+                    RouteVia::Other(v) => {
+                        let family = u8::try_from(v.family)
+                            .map(AddressFamily::from)
+                            .unwrap_or(AddressFamily::Other(255));
+                        CliRouteVia {
+                            family: af_family_to_string(family),
+                            host: hex_encode(&v.address),
+                        }
+                    }
                     #[cfg(any(target_os = "linux", target_os = "fuchsia"))]
                     RouteVia::Packet(v) => CliRouteVia {
                         family: "link".to_string(),
@@ -1241,7 +1242,7 @@ pub(crate) fn parse_nl_msg_to_route(
                     _ => CliRouteVia::default(),
                 });
             }
-            RouteAttribute::NewDestination(labels) => {
+            RouteAttribute::NewDestinationLabels(labels) => {
                 info.newdst = Some(
                     labels
                         .iter()
@@ -1249,6 +1250,13 @@ pub(crate) fn parse_nl_msg_to_route(
                         .collect::<Vec<String>>()
                         .join("/"),
                 );
+            }
+            RouteAttribute::NewDestinationAddress(addr) => {
+                info.newdst = match addr {
+                    RouteAddress::Inet(a) => Some(a.to_string()),
+                    RouteAddress::Inet6(a) => Some(a.to_string()),
+                    _ => None,
+                };
             }
             RouteAttribute::TtlPropagate(value) => {
                 info.ttl_propagate =
@@ -1330,17 +1338,21 @@ pub(crate) fn parse_nl_msg_to_route(
                     };
                     for attr in nh.attributes {
                         match attr {
-                            RouteAttribute::Gateway(addr) => {
+                            RouteNextHopAttribute::Gateway(addr) => {
                                 cli_nh.gateway = match addr {
-                                    rtnetlink::packet_route::route::RouteAddress::Inet(a) => Some(a.to_string()),
-                                    rtnetlink::packet_route::route::RouteAddress::Inet6(a) => Some(a.to_string()),
+                                    RouteAddress::Inet(a) => {
+                                        Some(a.to_string())
+                                    }
+                                    RouteAddress::Inet6(a) => {
+                                        Some(a.to_string())
+                                    }
                                     _ => None,
                                 };
                             }
-                            RouteAttribute::Via(via) => {
+                            RouteNextHopAttribute::Via(via) => {
                                 cli_nh.gateway = Some(match via {
-                                    rtnetlink::packet_route::route::RouteVia::Inet(a) => a.to_string(),
-                                    rtnetlink::packet_route::route::RouteVia::Inet6(a) => a.to_string(),
+                                    RouteVia::Inet(a) => a.to_string(),
+                                    RouteVia::Inet6(a) => a.to_string(),
                                     _ => String::new(),
                                 });
                             }
@@ -2308,7 +2320,7 @@ pub(crate) async fn vrf_table_id(
     handle: &rtnetlink::Handle,
     name: &str,
 ) -> Result<u32, CliError> {
-    let mut links = handle.link().get().match_name(name.to_string()).execute();
+    let mut links = handle.link().dump().match_name(name.to_string()).execute();
     let link = links.try_next().await?.ok_or_else(|| {
         CliError::from(format!(
             "Error: argument \"{name}\" is wrong: Invalid VRF"
@@ -2485,7 +2497,7 @@ pub(crate) async fn handle_show(
 
     // Build link index -> name map
     let mut link_map: HashMap<u32, String> = HashMap::new();
-    let mut links = handle.link().get().execute();
+    let mut links = handle.link().dump().execute();
     while let Ok(Some(link)) = links.try_next().await {
         let ifname = link
             .attributes
@@ -2509,8 +2521,7 @@ pub(crate) async fn handle_show(
         filter.tb = Some(vrf_table_id(&handle, vrf_name).await?);
     }
 
-    let msg = RouteMessage::default();
-    let mut routes = handle.route().get(msg).execute();
+    let mut routes = handle.route().dump().execute();
 
     let mut result: Vec<CliRouteInfo> = Vec::new();
 

@@ -5,8 +5,8 @@ use self::common::{NetnsGuard, with_netns};
 
 const IP6TNL_NAME: &str = "tdmy-ip6tnl0";
 
-/// ip6tnl requires at least `local` and `remote` IPv6 addresses,
-/// or `external`.
+// ip6tnl requires at least `local` and `remote` IPv6 addresses,
+// or `external`.
 
 #[test]
 fn test_ip6tnl_create_and_show_with_local_remote() {

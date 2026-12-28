@@ -37,13 +37,13 @@ pub(crate) async fn handle_save(opts: &[String]) -> Result<(), CliError> {
     let (connection, handle, _) = rtnetlink::new_connection()?;
     tokio::spawn(connection);
 
-    let mut addr_get = handle.address().get();
+    let mut addr_get = handle.address().dump();
     if let Some(ref name) = filter.dev_name {
-        let mut links = handle.link().get().match_name(name.clone()).execute();
+        let mut links = handle.link().dump().match_name(name.clone()).execute();
         let link = links.try_next().await?.ok_or_else(|| {
             CliError::from(format!("Device \"{name}\" does not exist"))
         })?;
-        addr_get = addr_get.set_link_index_filter(link.header.index);
+        addr_get = addr_get.match_ifindex(link.header.index);
     }
 
     let mut addresses = addr_get.execute();
@@ -84,7 +84,7 @@ pub(crate) async fn handle_restore() -> Result<(), CliError> {
         return Err(CliError::from(format!("Magic mismatch ({magic:#x})")));
     }
 
-    let (connection, mut handle, _) = rtnetlink::new_connection()?;
+    let (connection, handle, _) = rtnetlink::new_connection()?;
     tokio::spawn(connection);
 
     loop {
@@ -135,9 +135,7 @@ pub(crate) async fn handle_restore() -> Result<(), CliError> {
                 resp.payload
             {
                 // EEXIST is not an error for restore
-                if let Some(code) = err.code
-                    && code.get() != -libc::EEXIST
-                {
+                if err.code != 0 && err.code != -libc::EEXIST {
                     return Err(CliError::from(format!(
                         "Received a netlink error message {err}"
                     )));
@@ -213,7 +211,7 @@ pub(crate) async fn handle_flush(
     let opts_refs: Vec<&str> = opts.iter().map(String::as_str).collect();
     let (filter, _link_opts) = AddressShowFilter::parse(&opts_refs)?;
 
-    let (connection, mut handle, _) = rtnetlink::new_connection()?;
+    let (connection, handle, _) = rtnetlink::new_connection()?;
     tokio::spawn(connection);
 
     let max_rounds = max_loops.unwrap_or(10);
@@ -224,14 +222,14 @@ pub(crate) async fn handle_flush(
             break;
         }
 
-        let mut addr_get = handle.address().get();
+        let mut addr_get = handle.address().dump();
         if let Some(ref name) = filter.dev_name {
             let mut links =
-                handle.link().get().match_name(name.clone()).execute();
+                handle.link().dump().match_name(name.clone()).execute();
             let link = links.try_next().await?.ok_or_else(|| {
                 CliError::from(format!("Device \"{name}\" does not exist"))
             })?;
-            addr_get = addr_get.set_link_index_filter(link.header.index);
+            addr_get = addr_get.match_ifindex(link.header.index);
         }
 
         let mut addresses = addr_get.execute();
@@ -253,14 +251,14 @@ pub(crate) async fn handle_flush(
             while let Some(resp) = response.next().await {
                 let resp = resp?;
                 if let NetlinkPayload::Error(err) = resp.payload {
-                    if let Some(code) = err.code
-                        && code.get() == -libc::EADDRNOTAVAIL
-                    {
+                    if err.code == -libc::EADDRNOTAVAIL {
                         break;
                     }
-                    return Err(CliError::from(format!(
-                        "Received a netlink error message {err}"
-                    )));
+                    if err.code != 0 {
+                        return Err(CliError::from(format!(
+                            "Received a netlink error message {err}"
+                        )));
+                    }
                 }
                 deleted = true;
             }

@@ -45,7 +45,7 @@ pub(crate) async fn handle_flush(
         tokio::spawn(connection);
 
         let mut link_map: HashMap<u32, String> = HashMap::new();
-        let mut links = handle.link().get().execute();
+        let mut links = handle.link().dump().execute();
         while let Ok(Some(link)) = links.try_next().await {
             let ifname = link
                 .attributes
@@ -64,8 +64,7 @@ pub(crate) async fn handle_flush(
             link_map.insert(link.header.index, ifname);
         }
 
-        let msg = RouteMessage::default();
-        let mut routes = handle.route().get(msg).execute();
+        let mut routes = handle.route().dump().execute();
 
         let mut to_delete: Vec<RouteMessage> = Vec::new();
 

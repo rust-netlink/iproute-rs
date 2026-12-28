@@ -120,7 +120,7 @@ async fn get_ifindex_by_name(
     handle: &rtnetlink::Handle,
     name: &str,
 ) -> Result<u32, CliError> {
-    let mut links = handle.link().get().execute();
+    let mut links = handle.link().dump().execute();
     while let Some(link) = links.try_next().await? {
         let link_name = link.attributes.iter().find_map(|a| {
             if let rtnetlink::packet_route::link::LinkAttribute::IfName(n) = a {
@@ -150,8 +150,7 @@ async fn handle_property_add(opts: Vec<String>) -> Result<(), CliError> {
 
     handle
         .link()
-        .property_add(ifindex)
-        .alt_ifname(&altnames_str(&conf.altnames))
+        .property_add_altname(ifindex, altnames_str(&conf.altnames))
         .execute()
         .await?;
 
@@ -168,8 +167,7 @@ async fn handle_property_del(opts: Vec<String>) -> Result<(), CliError> {
 
     handle
         .link()
-        .property_del(ifindex)
-        .alt_ifname(&altnames_str(&conf.altnames))
+        .property_del_altname(ifindex, altnames_str(&conf.altnames))
         .execute()
         .await?;
 

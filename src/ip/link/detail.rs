@@ -108,12 +108,13 @@ impl CliLinkInfoDetail {
                 LinkAttribute::GroMaxSize(g) => gro_max_size = *g,
                 LinkAttribute::GsoIpv4MaxSize(g) => gso_ipv4_max_size = *g,
                 LinkAttribute::GroIpv4MaxSize(g) => gro_ipv4_max_size = *g,
-                LinkAttribute::NetnsImmutable(v) => netns_immutable = Some(*v),
+                LinkAttribute::NetNsImmutable(v) => netns_immutable = Some(*v),
                 LinkAttribute::ParentDevName(n) => parentdev = n.clone(),
                 LinkAttribute::ParentDevBusName(n) => parentbus = n.clone(),
                 LinkAttribute::PhysPortName(n) => phys_port_name = n.clone(),
                 LinkAttribute::PhysSwitchId(id) => {
-                    phys_switch_id = id.id[..id.len]
+                    phys_switch_id = id
+                        .as_bytes()
                         .iter()
                         .map(|b| format!("{b:02x}"))
                         .collect::<Vec<_>>()

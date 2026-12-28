@@ -6,7 +6,7 @@ use std::{
 };
 
 use iproute_rs::CliError;
-use nl_fou::{FouAddressFamily, FouConfig, FouEncap};
+use nl_fou::{FouAddressFamily, FouConfig, FouEncapType, FouIpProtocol};
 use rtnetlink::packet_route::AddressFamily;
 
 pub(crate) async fn handle_add(
@@ -26,10 +26,10 @@ pub(crate) async fn handle_delete(
 }
 
 async fn send(config: &FouConfig, adding: bool) -> Result<(), CliError> {
-    let (connection, mut handle, _) = nl_fou::new_connection()?;
+    let (connection, handle, _) = nl_fou::new_connection()?;
     tokio::spawn(connection);
     if adding {
-        handle.add(config).await?;
+        handle.apply(config).await?;
     } else {
         handle.delete(config).await?;
     }
@@ -119,11 +119,11 @@ fn parse_fou_opts(
     let mut config = FouConfig::new(port);
     config.family = Some(family);
     config.encap = Some(if gue_set {
-        FouEncap::Gue
+        FouEncapType::Gue
     } else {
-        FouEncap::Direct
+        FouEncapType::Direct
     });
-    config.ipproto = ipproto;
+    config.ipproto = ipproto.map(FouIpProtocol::from);
     config.local = local;
     config.peer = peer;
     config.peer_port = peer_port;

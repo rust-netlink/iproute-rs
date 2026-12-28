@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 use iproute_rs::{CanDisplay, CanOutput};
-use nl_fou::{FouAddressFamily, FouConfig, FouEncap};
+use nl_fou::{FouAddressFamily, FouConfig, FouEncapType};
 use serde::Serialize;
 
 use super::add::index_to_name;
@@ -70,14 +70,24 @@ impl CanOutput for CliFou {}
 fn parse_config_to_cli_fou(config: FouConfig) -> CliFou {
     // iproute2 prints `gue` instead of `ipproto` for a GUE listener, even
     // when the kernel reports an ipproto attribute.
-    let gue = config.encap == Some(FouEncap::Gue);
+    let gue = config.encap == Some(FouEncapType::Gue);
     CliFou {
         port: config.port,
         gue: gue.then_some(()),
-        ipproto: if gue { None } else { config.ipproto },
+        ipproto: if gue {
+            None
+        } else {
+            config.ipproto.and_then(|proto| u8::try_from(proto).ok())
+        },
         family: config.family.map(family_name),
-        local: config.local.map(|addr| addr.to_string()),
-        peer: config.peer.map(|addr| addr.to_string()),
+        local: config
+            .local
+            .filter(|addr| !addr.is_unspecified())
+            .map(|addr| addr.to_string()),
+        peer: config
+            .peer
+            .filter(|addr| !addr.is_unspecified())
+            .map(|addr| addr.to_string()),
         peer_port: config.peer_port,
         dev: config.ifindex.and_then(index_to_name),
         ipv6: config.family == Some(FouAddressFamily::Ipv6),
@@ -93,9 +103,9 @@ fn family_name(family: FouAddressFamily) -> String {
 }
 
 pub(crate) async fn handle_show() -> Result<Vec<CliFou>, CliError> {
-    let (connection, mut handle, _) = nl_fou::new_connection()?;
+    let (connection, handle, _) = nl_fou::new_connection()?;
     tokio::spawn(connection);
 
-    let listeners = handle.get_all().await?;
+    let listeners = handle.show().await?;
     Ok(listeners.into_iter().map(parse_config_to_cli_fou).collect())
 }

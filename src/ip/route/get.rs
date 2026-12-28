@@ -73,7 +73,7 @@ pub(crate) async fn handle_get(
         msg.attributes.push(RouteAttribute::Oif(idx));
     }
 
-    let mut stream = handle.route().get(msg).execute();
+    let mut stream = handle.route().lookup(msg)?.execute();
     let first_resp = stream
         .try_next()
         .await?
@@ -134,7 +134,7 @@ pub(crate) async fn handle_get(
             msg2.attributes.push(RouteAttribute::Iif(idx));
         }
 
-        let mut stream2 = handle.route().get(msg2).execute();
+        let mut stream2 = handle.route().lookup(msg2)?.execute();
         stream2.try_next().await?.ok_or_else(|| {
             CliError::from("no response to connected route get")
         })?
@@ -445,7 +445,9 @@ fn build_get_message(
 
     // IP proto
     if let Some(p) = config.ipproto {
-        msg.attributes.push(RouteAttribute::IpProto(p));
+        msg.attributes.push(RouteAttribute::IpProtocol(
+            rtnetlink::packet_route::IpProtocol::from(p),
+        ));
     }
 
     // Source port
@@ -460,7 +462,7 @@ fn build_get_message(
 
     // Flow label
     if let Some(fl) = config.flowlabel {
-        msg.attributes.push(RouteAttribute::Flowlabel(fl));
+        msg.attributes.push(RouteAttribute::FlowLabel(fl));
     }
 
     // Flags
@@ -481,7 +483,7 @@ async fn build_link_map(
     handle: &rtnetlink::Handle,
 ) -> Result<std::collections::HashMap<u32, String>, CliError> {
     let mut link_map = std::collections::HashMap::new();
-    let mut links = handle.link().get().execute();
+    let mut links = handle.link().dump().execute();
     while let Ok(Some(link)) = links.try_next().await {
         let ifname = link
             .attributes
@@ -506,7 +508,7 @@ async fn resolve_ifindex(
     handle: &rtnetlink::Handle,
     name: &str,
 ) -> Result<u32, CliError> {
-    let mut links = handle.link().get().match_name(name.to_string()).execute();
+    let mut links = handle.link().dump().match_name(name.to_string()).execute();
     let link = links.try_next().await?.ok_or_else(|| {
         CliError::from(format!("Device \"{name}\" does not exist"))
     })?;
@@ -517,7 +519,7 @@ async fn is_vrf_device(
     handle: &rtnetlink::Handle,
     name: &str,
 ) -> Result<bool, CliError> {
-    let mut links = handle.link().get().match_name(name.to_string()).execute();
+    let mut links = handle.link().dump().match_name(name.to_string()).execute();
     let link = links.try_next().await?.ok_or_else(|| {
         CliError::from(format!("Device \"{name}\" not found"))
     })?;

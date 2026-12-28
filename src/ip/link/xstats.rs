@@ -9,7 +9,7 @@ use rtnetlink::{
     packet_route::{
         AddressFamily, RouteNetlinkMessage,
         stats::{
-            Bond3adStats, BondXstat, BridgeMcastStats, BridgeStpXstats,
+            Bond3AdStats, BondXstat, BridgeMcastStats, BridgeStpXstats,
             BridgeXstat, LinkXstatGroup, StatsAttribute, StatsFilterMask,
             StatsMessage,
         },
@@ -124,7 +124,7 @@ fn print_xstats_help(link_type: &str) {
 async fn build_ifindex_map(
     handle: &mut rtnetlink::Handle,
 ) -> Result<HashMap<u32, String>, CliError> {
-    let mut links = handle.link().get().execute();
+    let mut links = handle.link().dump().execute();
     let mut map = HashMap::new();
     while let Some(link) = links.try_next().await? {
         let name = link
@@ -326,7 +326,7 @@ fn build_bridge_stp(s: &BridgeStpXstats) -> BridgeStp {
     }
 }
 
-fn build_bond_3ad(stats: &[Bond3adStats]) -> Bond3ad {
+fn build_bond_3ad(stats: &[Bond3AdStats]) -> Bond3ad {
     let mut lacpdu_rx = 0;
     let mut lacpdu_tx = 0;
     let mut lacpdu_unknown_rx = 0;
@@ -338,16 +338,16 @@ fn build_bond_3ad(stats: &[Bond3adStats]) -> Bond3ad {
     let mut marker_unknown_rx = 0;
     for stat in stats {
         match stat {
-            Bond3adStats::LacpduRx(v) => lacpdu_rx = *v,
-            Bond3adStats::LacpduTx(v) => lacpdu_tx = *v,
-            Bond3adStats::LacpduUnknownRx(v) => lacpdu_unknown_rx = *v,
-            Bond3adStats::LacpduIllegalRx(v) => lacpdu_illegal_rx = *v,
-            Bond3adStats::MarkerRx(v) => marker_rx = *v,
-            Bond3adStats::MarkerTx(v) => marker_tx = *v,
-            Bond3adStats::MarkerRespRx(v) => marker_resp_rx = *v,
-            Bond3adStats::MarkerRespTx(v) => marker_resp_tx = *v,
-            Bond3adStats::MarkerUnknownRx(v) => marker_unknown_rx = *v,
-            Bond3adStats::Other(_) => {}
+            Bond3AdStats::LacpduRx(v) => lacpdu_rx = *v,
+            Bond3AdStats::LacpduTx(v) => lacpdu_tx = *v,
+            Bond3AdStats::LacpduUnknownRx(v) => lacpdu_unknown_rx = *v,
+            Bond3AdStats::LacpduIllegalRx(v) => lacpdu_illegal_rx = *v,
+            Bond3AdStats::MarkerRx(v) => marker_rx = *v,
+            Bond3AdStats::MarkerTx(v) => marker_tx = *v,
+            Bond3AdStats::MarkerRespRx(v) => marker_resp_rx = *v,
+            Bond3AdStats::MarkerRespTx(v) => marker_resp_tx = *v,
+            Bond3AdStats::MarkerUnknownRx(v) => marker_unknown_rx = *v,
+            Bond3AdStats::Other(_) => {}
             _ => {}
         }
     }

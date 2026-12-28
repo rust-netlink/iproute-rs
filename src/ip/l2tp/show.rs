@@ -61,7 +61,7 @@ impl From<L2tpTunnel> for CliL2tpTunnel {
             (None, None, None)
         };
         Self {
-            tunnel_id: tunnel.tunnel_id.unwrap_or_default(),
+            tunnel_id: tunnel.tunnel_id.map(u32::from).unwrap_or_default(),
             encap: encap_name(tunnel.encap).to_string(),
             local: tunnel
                 .local
@@ -71,7 +71,10 @@ impl From<L2tpTunnel> for CliL2tpTunnel {
                 .peer
                 .map(|addr| addr.to_string())
                 .unwrap_or_else(|| "0.0.0.0".to_string()),
-            peer_tunnel: tunnel.peer_tunnel_id.unwrap_or_default(),
+            peer_tunnel: tunnel
+                .peer_tunnel_id
+                .map(u32::from)
+                .unwrap_or_default(),
             local_port: udp.then(|| tunnel.local_udp_port.unwrap_or_default()),
             peer_port: udp.then(|| tunnel.peer_udp_port.unwrap_or_default()),
             checksum,
@@ -162,13 +165,21 @@ pub(crate) struct CliL2tpSession {
 impl From<L2tpSession> for CliL2tpSession {
     fn from(session: L2tpSession) -> Self {
         Self {
-            session_id: session.session_id.unwrap_or_default(),
-            tunnel_id: session.tunnel_id.unwrap_or_default(),
-            peer_session_id: session.peer_session_id.unwrap_or_default(),
-            peer_tunnel_id: session.peer_tunnel_id.unwrap_or_default(),
-            interface: session.ifname,
-            cookie: session.cookie.as_deref().map(cookie_string),
-            peer_cookie: session.peer_cookie.as_deref().map(cookie_string),
+            session_id: session.session_id.map(u32::from).unwrap_or_default(),
+            tunnel_id: session.tunnel_id.map(u32::from).unwrap_or_default(),
+            peer_session_id: session
+                .peer_session_id
+                .map(u32::from)
+                .unwrap_or_default(),
+            peer_tunnel_id: session
+                .peer_tunnel_id
+                .map(u32::from)
+                .unwrap_or_default(),
+            interface: session.ifname.map(|name| name.to_string()),
+            cookie: session.cookie.map(|c| cookie_string(c.as_bytes())),
+            peer_cookie: session
+                .peer_cookie
+                .map(|c| cookie_string(c.as_bytes())),
             reorder_timeout: session.reorder_timeout,
             send_seq: session.send_seq.then_some(()),
             recv_seq: session.recv_seq.then_some(()),
@@ -260,17 +271,20 @@ pub(crate) async fn handle_show(
         return Err(missarg("tunnel or session"));
     }
 
-    let (connection, mut handle, _) = nl_l2tp::new_connection()?;
+    let (connection, handle, _) = nl_l2tp::new_connection()?;
     tokio::spawn(connection);
 
     if parm.session {
-        let mut filter = L2tpSession::default();
         // iproute2 only sends the filter when both IDs are set.
-        if parm.tunnel_id != 0 && parm.session_id != 0 {
-            filter.tunnel_id = Some(parm.tunnel_id);
-            filter.session_id = Some(parm.session_id);
-        }
-        let sessions = handle.get_sessions(&filter).await?;
+        let sessions = if parm.tunnel_id != 0 && parm.session_id != 0 {
+            vec![
+                handle
+                    .lookup_session(parm.tunnel_id, parm.session_id)
+                    .await?,
+            ]
+        } else {
+            handle.dump_sessions().await?
+        };
         Ok(sessions
             .into_iter()
             .map(|session| {
@@ -280,11 +294,11 @@ pub(crate) async fn handle_show(
             })
             .collect())
     } else {
-        let mut filter = L2tpTunnel::default();
-        if parm.tunnel_id != 0 {
-            filter.tunnel_id = Some(parm.tunnel_id);
-        }
-        let tunnels = handle.get_tunnels(&filter).await?;
+        let tunnels = if parm.tunnel_id != 0 {
+            vec![handle.lookup_tunnel(parm.tunnel_id).await?]
+        } else {
+            handle.dump_tunnels().await?
+        };
         Ok(tunnels
             .into_iter()
             .map(|tunnel| {

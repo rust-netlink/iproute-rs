@@ -170,7 +170,7 @@ impl TryFrom<&InfoData> for CliLinkInfoData {
                 Ok(Self::Bridge(Box::new(v.as_slice().into())))
             }
             InfoData::Vlan(v) => Ok(Self::Vlan(Box::new(v.as_slice().into()))),
-            InfoData::Veth(v) => Ok(Self::Veth(Box::new(v.into()))),
+            InfoData::Veth(v) => Ok(Self::Veth(Box::new(v.as_slice().into()))),
             InfoData::Bond(v) => Ok(Self::Bond(Box::new(v.as_slice().into()))),
             InfoData::Vxlan(v) => {
                 Ok(Self::Vxlan(Box::new(v.as_slice().into())))
@@ -195,7 +195,7 @@ impl TryFrom<&InfoData> for CliLinkInfoData {
                 Ok(Self::Netkit(Box::new(v.as_slice().into())))
             }
             InfoData::Vrf(v) => Ok(Self::Vrf(Box::new(v.as_slice().into()))),
-            InfoData::MacSec(v) => {
+            InfoData::Macsec(v) => {
                 Ok(Self::MacSec(Box::new(v.as_slice().into())))
             }
             InfoData::Geneve(v) => {

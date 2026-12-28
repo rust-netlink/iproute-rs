@@ -2,10 +2,18 @@
 
 use std::ffi::CString;
 
+use futures_util::TryStreamExt;
 use iproute_rs::CliError;
 use nl_macsec::{
-    MACSEC_SALT_LEN, MacSecCipherId, MacSecOffload, MacsecConfig,
-    MacsecRxScConfig, MacsecSaConfig, new_connection,
+    MACSEC_SALT_LEN, NlMacSecConfig, NlMacSecHandle, NlMacSecRxScConfig,
+    NlMacSecSaConfig, NlMacSecSaInstall, NlMacSecSaKey, NlMacSecSaKeyId,
+    NlMacSecState, new_connection,
+    packet_core::{NLM_F_ACK, NLM_F_REQUEST, NetlinkMessage, NetlinkPayload},
+    packet_generic::GenlMessage,
+    packet_macsec::{
+        MacSecAttribute, MacSecCmd, MacSecMessage, MacSecOffload,
+        MacSecRxScAttribute, MacSecSaAttribute, MacSecSalt, MacSecSci,
+    },
 };
 
 use super::cli::{MacsecModify, invarg, missing_argument, usage_error};
@@ -40,22 +48,124 @@ pub(crate) async fn handle_modify(
 
     let args: Vec<String> = iter.cloned().collect();
 
-    let (connection, mut handle, _) = new_connection()?;
+    let (connection, handle, _) = new_connection()?;
     tokio::spawn(connection);
     let current = handle
         .get_all()
         .await?
         .into_iter()
-        .find(|config| config.ifindex == ifindex);
+        .find(|state| state.ifindex == ifindex);
 
-    let config = match direction.as_str() {
+    let request = match direction.as_str() {
         "tx" => build_tx(action, ifindex, current.as_ref(), &args)?,
         "rx" => build_rx(action, ifindex, current.as_ref(), &args)?,
         _ => return Err(usage_error()),
     };
 
-    handle.apply(&config).await?;
+    match request {
+        MacsecRequest::Apply(config) => {
+            handle.apply(config).execute().await?;
+        }
+        MacsecRequest::Raw(message) => {
+            send_raw(&handle, message).await?;
+        }
+    }
     Ok(())
+}
+
+enum MacsecRequest {
+    Apply(NlMacSecConfig),
+    Raw(MacSecMessage),
+}
+
+async fn send_raw(
+    handle: &NlMacSecHandle,
+    message: MacSecMessage,
+) -> Result<(), CliError> {
+    let mut nl_msg = NetlinkMessage::from(GenlMessage::from_payload(message));
+    nl_msg.header.flags = NLM_F_REQUEST | NLM_F_ACK;
+    let mut replies = handle.request(nl_msg).await?;
+    while let Some(reply) = replies.try_next().await? {
+        let code = match reply.payload {
+            NetlinkPayload::Error(err) if err.code != 0 => Some(err.code),
+            NetlinkPayload::Done(done) => done.code.filter(|code| *code != 0),
+            _ => None,
+        };
+        if let Some(code) = code {
+            let errno = std::io::Error::from_raw_os_error(-code);
+            return Err(CliError {
+                code: 2,
+                msg: format!("RTNETLINK answers: {errno}"),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn config_for_state(
+    ifindex: u32,
+    current: Option<&NlMacSecState>,
+) -> NlMacSecConfig {
+    match current {
+        Some(state) => NlMacSecConfig::from_state(state),
+        None => NlMacSecConfig::new(ifindex),
+    }
+}
+
+fn update_sa_attributes(sa: &SaDesc) -> Vec<MacSecSaAttribute> {
+    let mut attrs = vec![MacSecSaAttribute::An(sa.an)];
+    if sa.pn_set {
+        if sa.xpn {
+            attrs.push(MacSecSaAttribute::Pn64(sa.pn64));
+        } else {
+            attrs.push(MacSecSaAttribute::Pn32(sa.pn32));
+        }
+    }
+    if let Some(active) = sa.active {
+        attrs.push(MacSecSaAttribute::Active(active));
+    }
+    attrs
+}
+
+fn tx_sa_update_message(ifindex: u32, sa: &SaDesc) -> MacSecMessage {
+    MacSecMessage::from_parts(
+        MacSecCmd::UpdateTxSa,
+        vec![
+            MacSecAttribute::IfIndex(ifindex),
+            MacSecAttribute::SaConfig(update_sa_attributes(sa)),
+        ],
+    )
+}
+
+fn rx_sa_update_message(ifindex: u32, sci: u64, sa: &SaDesc) -> MacSecMessage {
+    MacSecMessage::from_parts(
+        MacSecCmd::UpdateRxSa,
+        vec![
+            MacSecAttribute::IfIndex(ifindex),
+            MacSecAttribute::RxScConfig(vec![MacSecRxScAttribute::Sci(
+                MacSecSci::from(sci),
+            )]),
+            MacSecAttribute::SaConfig(update_sa_attributes(sa)),
+        ],
+    )
+}
+
+fn rx_sc_update_message(
+    ifindex: u32,
+    sci: u64,
+    active: Option<bool>,
+) -> MacSecMessage {
+    let mut attrs = vec![MacSecRxScAttribute::Sci(MacSecSci::from(sci))];
+    if let Some(active) = active {
+        attrs.push(MacSecRxScAttribute::Active(active));
+    }
+    MacSecMessage::from_parts(
+        MacSecCmd::UpdateRxSc,
+        vec![
+            MacSecAttribute::IfIndex(ifindex),
+            MacSecAttribute::RxScConfig(attrs),
+        ],
+    )
 }
 
 pub(crate) async fn handle_offload(opts: &[String]) -> Result<(), CliError> {
@@ -76,34 +186,26 @@ pub(crate) async fn handle_offload(opts: &[String]) -> Result<(), CliError> {
         }
     };
 
-    let mut config = MacsecConfig::new(ifindex);
-    config.secy.offload = Some(offload);
-    apply_config(config).await
-}
-
-async fn apply_config(config: MacsecConfig) -> Result<(), CliError> {
-    let (connection, mut handle, _) = new_connection()?;
+    let (connection, handle, _) = new_connection()?;
     tokio::spawn(connection);
-    handle.apply(&config).await?;
+    handle.set_offload(ifindex, offload).await?;
     Ok(())
 }
 
 fn build_tx(
     action: MacsecModify,
     ifindex: u32,
-    current: Option<&MacsecConfig>,
+    current: Option<&NlMacSecState>,
     args: &[String],
-) -> Result<MacsecConfig, CliError> {
+) -> Result<MacsecRequest, CliError> {
     let (an, index) = parse_an(args)?;
-    let mut config = MacsecConfig::new(ifindex);
-    let mut sa_list = current
-        .and_then(|config| config.tx_sa.clone())
-        .unwrap_or_default();
 
     if action == MacsecModify::Delete {
+        let mut config = config_for_state(ifindex, current);
+        let mut sa_list = config.tx_sa.take().unwrap_or_default();
         sa_list.retain(|sa| sa.an != an);
         config.tx_sa = Some(sa_list);
-        return Ok(config);
+        return Ok(MacsecRequest::Apply(config));
     }
 
     let mut sa = SaDesc {
@@ -112,40 +214,43 @@ fn build_tx(
     };
     parse_sa_args(args, index, &mut sa)?;
     check_sa_args(action, &sa)?;
-    config.secy.cipher_suite = cipher_for_sa(&sa);
-    let new_sa = sa_to_config(&sa);
+
+    if action == MacsecModify::Set {
+        return Ok(MacsecRequest::Raw(tx_sa_update_message(ifindex, &sa)));
+    }
+
+    let mut config = config_for_state(ifindex, current);
+    let mut sa_list = config.tx_sa.take().unwrap_or_default();
+    let new_sa = sa_to_config(&sa)?;
     match sa_list.iter().position(|sa| sa.an == an) {
         Some(position) => sa_list[position] = new_sa,
         None => sa_list.push(new_sa),
     }
     config.tx_sa = Some(sa_list);
-    Ok(config)
+    Ok(MacsecRequest::Apply(config))
 }
 
 fn build_rx(
     action: MacsecModify,
     ifindex: u32,
-    current: Option<&MacsecConfig>,
+    current: Option<&NlMacSecState>,
     args: &[String],
-) -> Result<MacsecConfig, CliError> {
+) -> Result<MacsecRequest, CliError> {
     let (sci, mut index) = parse_sci(args)?;
-    let mut config = MacsecConfig::new(ifindex);
-    let current_scs = current
-        .and_then(|config| config.rx_sc.clone())
-        .unwrap_or_default();
 
     if let Some(sa_an) = parse_optional_an(args, index) {
         index += 2;
-        let mut sa_list = current_scs
-            .iter()
-            .find(|sc| sc.sci == sci.value)
-            .and_then(|sc| sc.sa_list.clone())
-            .unwrap_or_default();
-
         if action == MacsecModify::Delete {
+            let mut config = config_for_state(ifindex, current);
+            let current_scs = config.rx_sc.take().unwrap_or_default();
+            let mut sa_list = current_scs
+                .iter()
+                .find(|sc| sc.sci == sci.value)
+                .and_then(|sc| sc.sa_list.clone())
+                .unwrap_or_default();
             sa_list.retain(|sa| sa.an != sa_an);
-            config.rx_sc = Some(rx_sc_list(&current_scs, sci.value, sa_list));
-            return Ok(config);
+            config.rx_sc = Some(rx_sc_list(current_scs, sci.value, sa_list));
+            return Ok(MacsecRequest::Apply(config));
         }
 
         let mut sa = SaDesc {
@@ -154,78 +259,93 @@ fn build_rx(
         };
         parse_sa_args(args, index, &mut sa)?;
         check_sa_args(action, &sa)?;
-        config.secy.cipher_suite = cipher_for_sa(&sa);
-        let new_sa = sa_to_config(&sa);
+
+        if action == MacsecModify::Set {
+            return Ok(MacsecRequest::Raw(rx_sa_update_message(
+                ifindex, sci.value, &sa,
+            )));
+        }
+
+        let mut config = config_for_state(ifindex, current);
+        let current_scs = config.rx_sc.take().unwrap_or_default();
+        let mut sa_list = current_scs
+            .iter()
+            .find(|sc| sc.sci == sci.value)
+            .and_then(|sc| sc.sa_list.clone())
+            .unwrap_or_default();
+        let new_sa = sa_to_config(&sa)?;
         match sa_list.iter().position(|sa| sa.an == sa_an) {
             Some(position) => sa_list[position] = new_sa,
             None => sa_list.push(new_sa),
         }
-        config.rx_sc = Some(rx_sc_list(&current_scs, sci.value, sa_list));
-        return Ok(config);
+        config.rx_sc = Some(rx_sc_list(current_scs, sci.value, sa_list));
+        return Ok(MacsecRequest::Apply(config));
     }
 
     if action == MacsecModify::Delete {
-        let sc_list = current_scs
-            .iter()
-            .filter(|sc| sc.sci != sci.value)
-            .map(|sc| MacsecRxScConfig::new(sc.sci))
-            .collect();
-        config.rx_sc = Some(sc_list);
-        return Ok(config);
+        let mut config = config_for_state(ifindex, current);
+        let mut current_scs = config.rx_sc.take().unwrap_or_default();
+        current_scs.retain(|sc| sc.sci != sci.value);
+        config.rx_sc = Some(current_scs);
+        return Ok(MacsecRequest::Apply(config));
     }
 
     let active = parse_rxsc_args(&args[index..])?;
-    let mut sc_list: Vec<MacsecRxScConfig> = current_scs
-        .iter()
-        .filter(|sc| sc.sci != sci.value)
-        .map(|sc| MacsecRxScConfig::new(sc.sci))
-        .collect();
-    let mut rx_sc = MacsecRxScConfig::new(sci.value);
-    rx_sc.active = active;
-    sc_list.push(rx_sc);
-    config.rx_sc = Some(sc_list);
-    Ok(config)
+
+    if action == MacsecModify::Set {
+        return Ok(MacsecRequest::Raw(rx_sc_update_message(
+            ifindex, sci.value, active,
+        )));
+    }
+
+    let mut config = config_for_state(ifindex, current);
+    let mut current_scs = config.rx_sc.take().unwrap_or_default();
+    if let Some(rx_sc) = current_scs.iter_mut().find(|sc| sc.sci == sci.value) {
+        if active.is_some() {
+            rx_sc.active = active;
+        }
+    } else {
+        let mut rx_sc = NlMacSecRxScConfig::new(sci.value);
+        rx_sc.active = active;
+        current_scs.push(rx_sc);
+    }
+    config.rx_sc = Some(current_scs);
+    Ok(MacsecRequest::Apply(config))
 }
 
 fn rx_sc_list(
-    current: &[MacsecRxScConfig],
+    mut current: Vec<NlMacSecRxScConfig>,
     sci: u64,
-    sa_list: Vec<MacsecSaConfig>,
-) -> Vec<MacsecRxScConfig> {
-    let mut sc_list: Vec<MacsecRxScConfig> = current
-        .iter()
-        .filter(|sc| sc.sci != sci)
-        .map(|sc| MacsecRxScConfig::new(sc.sci))
-        .collect();
-    let mut rx_sc = MacsecRxScConfig::new(sci);
-    rx_sc.sa_list = Some(sa_list);
-    sc_list.push(rx_sc);
-    sc_list
-}
-
-fn cipher_for_sa(sa: &SaDesc) -> MacSecCipherId {
-    if sa.xpn {
-        MacSecCipherId::GcmAesXpn128
+    sa_list: Vec<NlMacSecSaConfig>,
+) -> Vec<NlMacSecRxScConfig> {
+    if let Some(rx_sc) = current.iter_mut().find(|sc| sc.sci == sci) {
+        rx_sc.sa_list = Some(sa_list);
     } else {
-        MacSecCipherId::GcmAes128
+        let mut rx_sc = NlMacSecRxScConfig::new(sci);
+        rx_sc.sa_list = Some(sa_list);
+        current.push(rx_sc);
     }
+    current
 }
 
-fn sa_to_config(sa: &SaDesc) -> MacsecSaConfig {
-    let mut config = MacsecSaConfig::new(sa.an);
-    config.pn = if sa.pn_set {
-        Some(if sa.xpn { sa.pn64 } else { u64::from(sa.pn32) })
-    } else {
-        None
-    };
+fn sa_to_config(sa: &SaDesc) -> Result<NlMacSecSaConfig, CliError> {
+    let mut config = NlMacSecSaConfig::new(sa.an);
     config.ssci = sa.ssci;
     config.active = sa.active;
-    config.key_id = sa.key_id.clone();
+    config.key_id = Some(NlMacSecSaKeyId::from_bytes(&sa.key_id)?);
     if !sa.key.is_empty() {
-        config.key = Some(sa.key.clone());
+        let mut install =
+            NlMacSecSaInstall::new(NlMacSecSaKey::new(sa.key.clone()));
+        if sa.pn_set {
+            let pn = if sa.xpn { sa.pn64 } else { u64::from(sa.pn32) };
+            install = install.initial_pn(pn);
+        }
+        if let Some(salt) = sa.salt.as_deref() {
+            install = install.salt(MacSecSalt::new(salt_array(salt)));
+        }
+        config.install = Some(install);
     }
-    config.salt = sa.salt.as_deref().map(salt_array);
-    config
+    Ok(config)
 }
 
 fn salt_array(value: &[u8]) -> [u8; MACSEC_SALT_LEN] {

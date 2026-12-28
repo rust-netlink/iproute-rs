@@ -135,7 +135,7 @@ fn test_neighbour_show_nud() {
             Some(lladdr),
         );
         add_neighbour(ns, neigh_address2, NeighbourState::Stale, Some(lladdr));
-        add_neighbour(ns, neigh_address3, NeighbourState::Noarp, Some(lladdr));
+        add_neighbour(ns, neigh_address3, NeighbourState::NoArp, Some(lladdr));
         add_neighbour(ns, neigh_address4, NeighbourState::None, Some(lladdr));
 
         // First, make sure that by default we don't show none/noarp neighs

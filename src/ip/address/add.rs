@@ -11,8 +11,8 @@ use rtnetlink::{
     packet_route::{
         RouteNetlinkMessage,
         address::{
-            AddressAttribute, AddressFlags, AddressMessage, AddressProtocol,
-            AddressScope, CacheInfo,
+            AddressAttribute, AddressCacheInfo, AddressFlags, AddressMessage,
+            AddressProtocol, AddressScope,
         },
     },
 };
@@ -267,7 +267,7 @@ fn parse_config(opts: &[String]) -> Result<AddressAddConfig, CliError> {
     }
 
     // Validate autojoin requires multicast address
-    if flags.contains(AddressFlags::Mcautojoin) && !is_multicast(&local) {
+    if flags.contains(AddressFlags::McAutoJoin) && !is_multicast(&local) {
         return Err(CliError::from("autojoin needs multicast address"));
     }
 
@@ -294,7 +294,7 @@ async fn resolve_ifindex(
     handle: &rtnetlink::Handle,
     name: &str,
 ) -> Result<u32, CliError> {
-    let mut links = handle.link().get().match_name(name.to_string()).execute();
+    let mut links = handle.link().dump().match_name(name.to_string()).execute();
     let link = links.try_next().await?.ok_or_else(|| {
         CliError::from(format!("Device \"{name}\" does not exist"))
     })?;
@@ -302,7 +302,7 @@ async fn resolve_ifindex(
 }
 
 async fn send_and_check(
-    mut handle: rtnetlink::Handle,
+    handle: rtnetlink::Handle,
     nl_msg: NetlinkMessage<RouteNetlinkMessage>,
 ) -> Result<(), CliError> {
     let mut response = handle
@@ -384,10 +384,10 @@ struct AddressAddConfig {
 }
 
 const V6ONLY_FLAGS: &[(&str, AddressFlags)] = &[
-    ("nodad", AddressFlags::Nodad),
+    ("nodad", AddressFlags::NoDad),
     ("optimistic", AddressFlags::Optimistic),
-    ("home", AddressFlags::Homeaddress),
-    ("mngtmpaddr", AddressFlags::Managetempaddr),
+    ("home", AddressFlags::HomeAddress),
+    ("mngtmpaddr", AddressFlags::ManageTempAddr),
 ];
 
 fn compute_auto_broadcast(
@@ -520,7 +520,7 @@ fn build_address_message(
                 "preferred_lft is greater than valid_lft",
             ));
         }
-        let mut ci = CacheInfo::default();
+        let mut ci = AddressCacheInfo::default();
         ci.ifa_preferred = preferred;
         ci.ifa_valid = valid;
         msg.attributes.push(AddressAttribute::CacheInfo(ci));
@@ -618,12 +618,12 @@ fn parse_flag(name: &str) -> Result<AddressFlags, CliError> {
             );
             Ok(AddressFlags::empty())
         }
-        "nodad" => Ok(AddressFlags::Nodad),
+        "nodad" => Ok(AddressFlags::NoDad),
         "optimistic" => Ok(AddressFlags::Optimistic),
-        "home" => Ok(AddressFlags::Homeaddress),
-        "mngtmpaddr" => Ok(AddressFlags::Managetempaddr),
-        "noprefixroute" => Ok(AddressFlags::Noprefixroute),
-        "autojoin" => Ok(AddressFlags::Mcautojoin),
+        "home" => Ok(AddressFlags::HomeAddress),
+        "mngtmpaddr" => Ok(AddressFlags::ManageTempAddr),
+        "noprefixroute" => Ok(AddressFlags::NoPrefixRoute),
+        "autojoin" => Ok(AddressFlags::McAutoJoin),
         _ => Err(CliError::from(format!("unknown flag: {name}"))),
     }
 }
@@ -790,18 +790,18 @@ mod tests {
 
     #[test]
     fn parse_flag_mutable() {
-        assert_eq!(parse_flag("nodad").unwrap(), AddressFlags::Nodad);
+        assert_eq!(parse_flag("nodad").unwrap(), AddressFlags::NoDad);
         assert_eq!(parse_flag("optimistic").unwrap(), AddressFlags::Optimistic);
-        assert_eq!(parse_flag("home").unwrap(), AddressFlags::Homeaddress);
+        assert_eq!(parse_flag("home").unwrap(), AddressFlags::HomeAddress);
         assert_eq!(
             parse_flag("mngtmpaddr").unwrap(),
-            AddressFlags::Managetempaddr
+            AddressFlags::ManageTempAddr
         );
         assert_eq!(
             parse_flag("noprefixroute").unwrap(),
-            AddressFlags::Noprefixroute
+            AddressFlags::NoPrefixRoute
         );
-        assert_eq!(parse_flag("autojoin").unwrap(), AddressFlags::Mcautojoin);
+        assert_eq!(parse_flag("autojoin").unwrap(), AddressFlags::McAutoJoin);
     }
 
     #[test]

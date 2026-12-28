@@ -8,8 +8,8 @@ use rtnetlink::{
     packet_route::{
         AddressFamily,
         route::{
-            Ioam6Mode, Ipv6RoutingType, MplsLabel, RouteIp6TunnelFlags,
-            RouteIpTunnelFlags, RouteMetric, RouteProtocol, RouteRealm,
+            Ioam6Mode, Ipv6RoutingType, MplsLabel, RouteIpTunnelFlags,
+            RouteMetric, RouteMetricFeatures, RouteProtocol, RouteRealm,
             RouteScope, RouteType, Seg6LocalAction, Seg6LocalSrh, Seg6Mode,
         },
     },
@@ -67,7 +67,7 @@ pub(crate) enum RouteEncapConfig {
         src: Option<Ipv6Addr>,
         hoplimit: Option<u8>,
         tc: Option<u8>,
-        flags: RouteIp6TunnelFlags,
+        flags: RouteIpTunnelFlags,
         opts: Vec<RouteEncapOpt>,
     },
     Seg6 {
@@ -326,7 +326,7 @@ pub(crate) fn parse_route_config(
                 let val = iter.next().ok_or_else(|| {
                     CliError::from("\"advmss\" requires a value")
                 })?;
-                metrics.push(RouteMetric::Advmss(parse_u32_any_base(val)?));
+                metrics.push(RouteMetric::AdvMss(parse_u32_any_base(val)?));
             }
             "rtt" => {
                 let val = iter.next().ok_or_else(|| {
@@ -402,7 +402,7 @@ pub(crate) fn parse_route_config(
                         "invalid hoplimit value: {val}"
                     )));
                 }
-                metrics.push(RouteMetric::Hoplimit(value));
+                metrics.push(RouteMetric::HopLimit(value));
             }
             "rto_min" => {
                 let val = iter.next().ok_or_else(|| {
@@ -429,7 +429,9 @@ pub(crate) fn parse_route_config(
                         "\"features\" requires at least one feature",
                     ));
                 }
-                metrics.push(RouteMetric::Features(features));
+                metrics.push(RouteMetric::Features(
+                    RouteMetricFeatures::from_bits_retain(features),
+                ));
             }
             "quickack" => {
                 let val = iter.next().ok_or_else(|| {
@@ -465,7 +467,7 @@ pub(crate) fn parse_route_config(
                         "\"fastopen_no_cookie\" value should be 0 or 1",
                     ));
                 }
-                metrics.push(RouteMetric::FastopenNoCookie(value));
+                metrics.push(RouteMetric::FastOpenNoCookie(value));
             }
             "realms" => {
                 let val = iter.next().ok_or_else(|| {
@@ -785,7 +787,7 @@ fn parse_encap_ip6<'a>(
     let mut src: Option<Ipv6Addr> = None;
     let mut hoplimit: Option<u8> = None;
     let mut tc: Option<u8> = None;
-    let mut flags = RouteIp6TunnelFlags::empty();
+    let mut flags = RouteIpTunnelFlags::empty();
     let mut opts: Vec<RouteEncapOpt> = Vec::new();
 
     while let Some(raw_arg) = iter.peek() {
@@ -818,15 +820,15 @@ fn parse_encap_ip6<'a>(
             }
             "key" => {
                 iter.next();
-                flags |= RouteIp6TunnelFlags::Key;
+                flags |= RouteIpTunnelFlags::Key;
             }
             "csum" => {
                 iter.next();
-                flags |= RouteIp6TunnelFlags::Checksum;
+                flags |= RouteIpTunnelFlags::Checksum;
             }
             "seq" => {
                 iter.next();
-                flags |= RouteIp6TunnelFlags::Sequence;
+                flags |= RouteIpTunnelFlags::Sequence;
             }
             "geneve_opts" | "vxlan_opts" | "erspan_opts" => {
                 iter.next();
@@ -954,8 +956,7 @@ fn build_seg6local_srh(
     let mut srh = Seg6LocalSrh::default();
     srh.routing_type = Ipv6RoutingType::SegmentRouting;
     srh.segments_left = segment_count - 1;
-    srh.first_segment = segment_count - 1;
-    srh.segments = segments.into_iter().rev().collect();
+    srh.segments = segments;
     srh
 }
 
@@ -1574,7 +1575,7 @@ fn parse_route_scope(s: &str) -> Result<RouteScope, CliError> {
         "site" => Ok(RouteScope::Site),
         "link" => Ok(RouteScope::Link),
         "host" => Ok(RouteScope::Host),
-        "nowhere" => Ok(RouteScope::NoWhere),
+        "nowhere" => Ok(RouteScope::Nowhere),
         v => {
             let num = v
                 .parse::<u8>()
@@ -1664,7 +1665,7 @@ pub(crate) async fn resolve_ifindex(
     handle: &rtnetlink::Handle,
     name: &str,
 ) -> Result<u32, CliError> {
-    let mut links = handle.link().get().match_name(name.to_string()).execute();
+    let mut links = handle.link().dump().match_name(name.to_string()).execute();
     let link = links.try_next().await?.ok_or_else(|| {
         CliError::from(format!("Device \"{name}\" does not exist"))
     })?;
@@ -1705,7 +1706,8 @@ pub(crate) async fn resolve_route_ifindexes(
 #[cfg(test)]
 mod tests {
     use rtnetlink::packet_route::route::{
-        RouteAttribute, RouteMplsTtlPropagation, RouteNextHopFlags, RouteVia,
+        RouteAttribute, RouteMetricFeatures, RouteMplsTtlPropagation,
+        RouteNextHopAttribute, RouteNextHopFlags, RouteVia,
     };
 
     use super::*;
@@ -1765,7 +1767,7 @@ mod tests {
             config.metrics,
             vec![
                 RouteMetric::Mtu(1500),
-                RouteMetric::Advmss(1400),
+                RouteMetric::AdvMss(1400),
                 RouteMetric::Rtt(800),
                 RouteMetric::RttVar(400),
                 RouteMetric::Reordering(10),
@@ -1774,12 +1776,14 @@ mod tests {
                 RouteMetric::InitCwnd(10),
                 RouteMetric::InitRwnd(10),
                 RouteMetric::SsThresh(100),
-                RouteMetric::Hoplimit(64),
+                RouteMetric::HopLimit(64),
                 RouteMetric::RtoMin(200),
-                RouteMetric::Features(17),
+                RouteMetric::Features(
+                    RouteMetricFeatures::Ecn | RouteMetricFeatures::TcpUsecTs,
+                ),
                 RouteMetric::QuickAck(1),
                 RouteMetric::Other(DefaultNla::new(16, b"cubic".to_vec(),)),
-                RouteMetric::FastopenNoCookie(1),
+                RouteMetric::FastOpenNoCookie(1),
             ]
         );
         assert_eq!(config.realm, Some(RouteRealm::new(10, 20)));
@@ -1980,13 +1984,13 @@ mod tests {
         assert!(nexthops[0].flags.contains(RouteNextHopFlags::Pervasive));
         assert_eq!(
             nexthops[0].attributes,
-            vec![RouteAttribute::Gateway(
+            vec![RouteNextHopAttribute::Gateway(
                 "10.0.0.254".parse::<Ipv4Addr>().unwrap().into()
             )]
         );
         assert_eq!(
             nexthops[1].attributes,
-            vec![RouteAttribute::Via(RouteVia::Inet6(
+            vec![RouteNextHopAttribute::Via(RouteVia::Inet6(
                 "2001:db8::1".parse().unwrap()
             ))]
         );
@@ -2163,7 +2167,7 @@ mod tests {
         );
 
         // Deleting an IPv4 route uses `nowhere` as the scope wildcard.
-        assert_eq!(scope(&["10.0.0.0/8"], None, true), RouteScope::NoWhere);
+        assert_eq!(scope(&["10.0.0.0/8"], None, true), RouteScope::Nowhere);
 
         // An explicit scope always wins.
         assert_eq!(
@@ -2287,7 +2291,7 @@ mod tests {
                 src: Some("2001:db8::3".parse().unwrap()),
                 hoplimit: Some(253),
                 tc: Some(7),
-                flags: RouteIp6TunnelFlags::Checksum,
+                flags: RouteIpTunnelFlags::Checksum,
                 opts: Vec::new(),
             })
         );

@@ -52,8 +52,10 @@ impl From<&[InfoVti]> for CliLinkInfoDataVti {
         for nla in info {
             match nla {
                 InfoVti::Link(v) => link = Some(*v),
-                InfoVti::Local(v) => local = Some(*v),
-                InfoVti::Remote(v) => remote = Some(*v),
+                InfoVti::Local(v) => local = Some(IpAddr::V4(*v)),
+                InfoVti::Local6(v) => local = Some(IpAddr::V6(*v)),
+                InfoVti::Remote(v) => remote = Some(IpAddr::V4(*v)),
+                InfoVti::Remote6(v) => remote = Some(IpAddr::V6(*v)),
                 InfoVti::IKey(v) => ikey = Some(*v),
                 InfoVti::OKey(v) => okey = Some(*v),
                 InfoVti::FwMark(v) => fwmark = Some(*v),
@@ -252,7 +254,7 @@ async fn get_ifindex(
     handle: &rtnetlink::Handle,
     name: &str,
 ) -> Result<u32, CliError> {
-    let mut links = handle.link().get().match_name(name.to_string()).execute();
+    let mut links = handle.link().dump().match_name(name.to_string()).execute();
     let link = links.try_next().await?.ok_or_else(|| {
         CliError::from(format!("Device \"{name}\" does not exist"))
     })?;

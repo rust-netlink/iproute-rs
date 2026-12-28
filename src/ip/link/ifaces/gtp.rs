@@ -29,7 +29,7 @@ impl From<&[InfoGtp]> for CliLinkInfoDataGtp {
                 InfoGtp::Role(r) => {
                     role = *r;
                 }
-                InfoGtp::PdpHashsize(v) => {
+                InfoGtp::PdpHashSize(v) => {
                     hsize = Some(*v);
                 }
                 InfoGtp::RestartCount(v) => {
@@ -173,7 +173,7 @@ mod tests {
         assert!(infos.contains(&LinkInfo::Kind(InfoKind::Gtp)));
         assert!(infos.contains(&LinkInfo::Data(InfoData::Gtp(vec![
             InfoGtp::Role(GtpRole::Ggsn),
-            InfoGtp::PdpHashsize(2048),
+            InfoGtp::PdpHashSize(2048),
             InfoGtp::RestartCount(10),
         ]))));
     }
@@ -210,7 +210,7 @@ mod tests {
     fn test_gtp_info_from_ggsn_full() {
         let infos = vec![
             InfoGtp::Role(GtpRole::Ggsn),
-            InfoGtp::PdpHashsize(2048),
+            InfoGtp::PdpHashSize(2048),
             InfoGtp::RestartCount(5),
         ];
         let data = CliLinkInfoDataGtp::from(infos.as_slice());
@@ -231,7 +231,7 @@ mod tests {
     fn test_gtp_display_full() {
         let infos = vec![
             InfoGtp::Role(GtpRole::Ggsn),
-            InfoGtp::PdpHashsize(1024),
+            InfoGtp::PdpHashSize(1024),
             InfoGtp::RestartCount(0),
         ];
         let data = CliLinkInfoDataGtp::from(infos.as_slice());

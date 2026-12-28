@@ -4,12 +4,9 @@ use std::net::IpAddr;
 
 use futures_util::TryStreamExt;
 use iproute_rs::CliError;
-use rtnetlink::{
-    IpVersion,
-    packet_route::{
-        AddressFamily,
-        addrlabel::{AddrLabelAttribute, AddrLabelMessage},
-    },
+use rtnetlink::packet_route::{
+    AddressFamily,
+    addrlabel::{AddrLabelAttribute, AddrLabelMessage},
 };
 
 use super::show::resolve_family;
@@ -127,7 +124,7 @@ async fn resolve_ifindex(
     let Some(dev) = dev else {
         return Ok(0);
     };
-    let mut links = handle.link().get().match_name(dev.to_string()).execute();
+    let mut links = handle.link().dump().match_name(dev.to_string()).execute();
     let link = links.try_next().await?.ok_or_else(|| {
         CliError::from(format!("Device \"{dev}\" does not exist.").as_str())
     })?;
@@ -143,16 +140,21 @@ pub(crate) async fn handle_add(
     tokio::spawn(connection);
     let index = resolve_ifindex(&handle, config.dev.as_deref()).await?;
 
-    handle
-        .addrlabel()
-        .add()
-        .family(resolve_family(preferred_family))
-        .address(config.address)
-        .prefix_len(config.prefix_len)
-        .index(index)
-        .label(config.label)
-        .execute()
-        .await?;
+    let address = match config.address {
+        IpAddr::V6(addr) => addr,
+        IpAddr::V4(_) => {
+            return Err(CliError::from(
+                "addrlabel only supports IPv6 addresses",
+            ));
+        }
+    };
+    let mut msg = AddrLabelMessage::default();
+    msg.header.family = resolve_family(preferred_family);
+    msg.header.prefix_len = config.prefix_len;
+    msg.header.index = index;
+    msg.attributes.push(AddrLabelAttribute::Address(address));
+    msg.attributes.push(AddrLabelAttribute::Label(config.label));
+    handle.addrlabel().add(msg).execute().await?;
 
     Ok(())
 }
@@ -166,16 +168,21 @@ pub(crate) async fn handle_delete(
     tokio::spawn(connection);
     let index = resolve_ifindex(&handle, config.dev.as_deref()).await?;
 
-    handle
-        .addrlabel()
-        .del()
-        .family(resolve_family(preferred_family))
-        .address(config.address)
-        .prefix_len(config.prefix_len)
-        .index(index)
-        .label(config.label)
-        .execute()
-        .await?;
+    let address = match config.address {
+        IpAddr::V6(addr) => addr,
+        IpAddr::V4(_) => {
+            return Err(CliError::from(
+                "addrlabel only supports IPv6 addresses",
+            ));
+        }
+    };
+    let mut msg = AddrLabelMessage::default();
+    msg.header.family = resolve_family(preferred_family);
+    msg.header.prefix_len = config.prefix_len;
+    msg.header.index = index;
+    msg.attributes.push(AddrLabelAttribute::Address(address));
+    msg.attributes.push(AddrLabelAttribute::Label(config.label));
+    handle.addrlabel().del(msg).execute().await?;
 
     Ok(())
 }
@@ -186,7 +193,7 @@ pub(crate) async fn handle_flush(
     let (connection, handle, _) = rtnetlink::new_connection()?;
     tokio::spawn(connection);
 
-    let mut request = handle.addrlabel().get(IpVersion::V6);
+    let mut request = handle.addrlabel().dump();
     request.message_mut().header.family = resolve_family(preferred_family);
 
     let mut labels = request.execute();
@@ -210,16 +217,17 @@ pub(crate) async fn handle_flush(
         let Some(address) = address else {
             continue;
         };
-        let mut del_request = handle
-            .addrlabel()
-            .del()
-            .address(address)
-            .prefix_len(header.prefix_len)
-            .index(header.index);
+        let mut del_msg = AddrLabelMessage::default();
+        del_msg.header.family = header.family;
+        del_msg.header.prefix_len = header.prefix_len;
+        del_msg.header.index = header.index;
+        del_msg
+            .attributes
+            .push(AddrLabelAttribute::Address(address));
         if let Some(label) = label {
-            del_request = del_request.label(label);
+            del_msg.attributes.push(AddrLabelAttribute::Label(label));
         }
-        del_request.execute().await?;
+        handle.addrlabel().del(del_msg).execute().await?;
     }
 
     Ok(())
