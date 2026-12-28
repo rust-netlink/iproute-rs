@@ -275,16 +275,10 @@ pub(crate) async fn handle_show(
     tokio::spawn(connection);
 
     if parm.session {
-        // iproute2 only sends the filter when both IDs are set.
-        let sessions = if parm.tunnel_id != 0 && parm.session_id != 0 {
-            vec![
-                handle
-                    .lookup_session(parm.tunnel_id, parm.session_id)
-                    .await?,
-            ]
-        } else {
-            handle.dump_sessions().await?
-        };
+        // iproute2 sends the IDs as attributes in a dump request, but the
+        // kernel l2tp netlink implementation ignores them in dump requests,
+        // so all sessions are printed. Dump without a filter to match it.
+        let sessions = handle.dump_sessions().await?;
         Ok(sessions
             .into_iter()
             .map(|session| {
@@ -294,11 +288,9 @@ pub(crate) async fn handle_show(
             })
             .collect())
     } else {
-        let tunnels = if parm.tunnel_id != 0 {
-            vec![handle.lookup_tunnel(parm.tunnel_id).await?]
-        } else {
-            handle.dump_tunnels().await?
-        };
+        // iproute2 sends `tunnel_id` in a dump request, which the kernel
+        // ignores, so all tunnels are printed.
+        let tunnels = handle.dump_tunnels().await?;
         Ok(tunnels
             .into_iter()
             .map(|tunnel| {
