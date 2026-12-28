@@ -963,11 +963,7 @@ impl std::fmt::Display for CliLinkInfo {
 
         if let Some(addr_info) = &self.addr_info {
             for addr in addr_info {
-                // Addresses rejected by an address filter are only
-                // serialized as empty JSON objects.
-                if !addr.is_rejected() {
-                    write!(f, "\n    {}", addr)?;
-                }
+                write!(f, "\n    {}", addr)?;
             }
         }
 
@@ -1015,9 +1011,7 @@ impl CliLinkInfo {
 
         if let Some(addr_info) = &self.addr_info {
             for addr in addr_info {
-                if !addr.is_rejected() {
-                    write!(f, "{} ", addr)?;
-                }
+                write!(f, "{} ", addr)?;
             }
         }
         Ok(())
