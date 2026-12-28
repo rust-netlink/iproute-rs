@@ -26,10 +26,6 @@ use crate::{
 pub(crate) struct CliAddressInfo {
     index: u32,
     brief: bool,
-    /// Whether an address filter rejected this address. iproute2
-    /// `print_addrinfo()` returns before printing anything for such an
-    /// address, which makes `-j` emit an empty JSON object.
-    rejected: bool,
     family: String,
     local: String,
     peer: Option<String>,
@@ -46,19 +42,14 @@ pub(crate) struct CliAddressInfo {
     preferred_life_time: u32,
 }
 
-/// iproute2 `print_addrinfo()` opens the JSON object before applying the
-/// address filters, so rejected addresses are serialized as `{}` while all
-/// other addresses serialize their fields.
+/// `ip address show` only includes addresses that passed the filters, so
+/// every `CliAddressInfo` serializes its fields.
 impl Serialize for CliAddressInfo {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
     {
         use serde::ser::SerializeMap;
-
-        if self.rejected {
-            return serializer.serialize_map(Some(0))?.end();
-        }
 
         // `ip address show -br` only serializes the address and its prefix
         // length, matching `print_addrinfo()` brief mode.
@@ -255,14 +246,6 @@ impl std::fmt::Display for CliAddressInfo {
 }
 
 impl CliAddressInfo {
-    pub(crate) fn set_rejected(&mut self) {
-        self.rejected = true;
-    }
-
-    pub(crate) fn is_rejected(&self) -> bool {
-        self.rejected
-    }
-
     fn write_flags(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         for flag_name in self.flags.iter().filter_map(|(flag_name, value)| {
             if *value { Some(flag_name) } else { None }
@@ -387,7 +370,6 @@ pub(crate) fn parse_nl_msg_to_address(
     let cli_addr_info = CliAddressInfo {
         index,
         brief,
-        rejected: false,
         family,
         local,
         peer,
@@ -638,10 +620,8 @@ impl AddressShowFilter {
         self.link_matches(addr, msg, ifname) && self.proto_matches(msg)
     }
 
-    /// Whether iproute2 `ipaddr_filter()` would keep the link of this
-    /// address. The protocol filter is not part of it because iproute2
-    /// applies it while printing each address.
-    pub(crate) fn link_matches(
+    /// Whether iproute2 `ipaddr_filtered()` would keep this address.
+    fn link_matches(
         &self,
         addr: &CliAddressInfo,
         msg: &AddressMessage,
@@ -728,22 +708,24 @@ impl AddressShowFilter {
         true
     }
 
-    /// iproute2 `print_addrinfo()` only rejects addresses which carry an
-    /// `IFA_PROTO` attribute differing from the requested protocol.
+    /// iproute2 `ipaddr_filtered()` treats an address without an
+    /// `IFA_PROTO` attribute as `IFAPROT_UNSPEC` (0).
     fn proto_matches(&self, msg: &AddressMessage) -> bool {
         let Some(proto) = self.proto else {
             return true;
         };
-        match msg.attributes.iter().find_map(|a| {
-            if let AddressAttribute::Protocol(ap) = a {
-                Some(u8::from(*ap))
-            } else {
-                None
-            }
-        }) {
-            Some(addr_proto) => addr_proto == proto,
-            None => true,
-        }
+        let addr_proto = msg
+            .attributes
+            .iter()
+            .find_map(|a| {
+                if let AddressAttribute::Protocol(ap) = a {
+                    Some(u8::from(*ap))
+                } else {
+                    None
+                }
+            })
+            .unwrap_or(0);
+        addr_proto == proto
     }
 }
 
@@ -794,8 +776,15 @@ pub(crate) fn parse_prefix(s: &str) -> Result<(IpAddr, Option<u8>), CliError> {
 
 pub(crate) fn parse_protocol_value(s: &str) -> Result<u8, CliError> {
     // iproute2 `ipaddr_list_flush_or_save()` parses the `proto` filter with
-    // `get_u8(..., 0)`, which only accepts decimal, hex and octal numbers,
-    // unlike `rtnl_addrprot_a2n()` used when adding an address.
+    // `rtnl_addrprot_a2n()`, which accepts the symbolic names from
+    // `rt_addrprotos` as well as decimal, hex and octal numbers.
+    match s {
+        "unspec" => return Ok(AddressProtocol::Unspec.into()),
+        "kernel_lo" => return Ok(AddressProtocol::Loopback.into()),
+        "kernel_ra" => return Ok(AddressProtocol::RouterAnnouncement.into()),
+        "kernel_ll" => return Ok(AddressProtocol::LinkLocal.into()),
+        _ => {}
+    }
     let (radix, digits) = if let Some(hex) =
         s.strip_prefix("0x").or_else(|| s.strip_prefix("0X"))
     {
@@ -860,13 +849,6 @@ impl Serialize for CliAddrOnelineEntry {
     where
         S: serde::Serializer,
     {
-        // iproute2 serializes an address rejected by `print_addrinfo()` as
-        // an empty JSON object without the `index` and `dev` keys.
-        if self.addr.is_rejected() {
-            use serde::ser::SerializeMap;
-
-            return serializer.serialize_map(Some(0))?.end();
-        }
         CliAddrOnelineInfo {
             index: self.index,
             dev: &self.dev,
@@ -878,9 +860,6 @@ impl Serialize for CliAddrOnelineEntry {
 
 impl CliAddrOnelineEntry {
     fn gen_string(&self) -> Option<String> {
-        if self.addr.is_rejected() {
-            return None;
-        }
         // iproute2 replaces the newline of the continuation lines with a
         // backslash in oneline mode.
         Some(
@@ -908,7 +887,7 @@ impl std::fmt::Display for CliAddrOnlyLink {
             return Ok(());
         };
         let mut first = true;
-        for addr in addr_info.iter().filter(|a| !a.is_rejected()) {
+        for addr in addr_info {
             if self.brief {
                 write!(f, "{addr} ")?;
             } else {
@@ -1105,16 +1084,12 @@ pub(crate) async fn handle_show(
         let Some(link_info) = links_info.get_mut(&msg.header.index) else {
             continue;
         };
-        let mut addr_info = parse_nl_msg_to_address(msg.clone(), brief)?;
+        let addr_info = parse_nl_msg_to_address(msg.clone(), brief)?;
         let ifname = link_info.get_ifname().to_string();
-        if addr_filter.link_matches(&addr_info, msg, Some(&ifname)) {
-            matched_indexes.insert(addr_info.index);
-        }
-        // iproute2 keeps showing the address of a matched link even when an
-        // address filter rejects it, as an empty JSON object.
         if !addr_filter.matches(&addr_info, msg, Some(&ifname)) {
-            addr_info.set_rejected();
+            continue;
         }
+        matched_indexes.insert(addr_info.index);
         link_info.add_address(addr_info);
     }
 
@@ -1170,6 +1145,27 @@ pub(crate) async fn handle_show(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_parse_protocol_value() {
+        assert_eq!(parse_protocol_value("unspec").unwrap(), 0);
+        assert_eq!(
+            parse_protocol_value("kernel_lo").unwrap(),
+            u8::from(AddressProtocol::Loopback)
+        );
+        assert_eq!(
+            parse_protocol_value("kernel_ra").unwrap(),
+            u8::from(AddressProtocol::RouterAnnouncement)
+        );
+        assert_eq!(
+            parse_protocol_value("kernel_ll").unwrap(),
+            u8::from(AddressProtocol::LinkLocal)
+        );
+        assert_eq!(parse_protocol_value("99").unwrap(), 99);
+        assert_eq!(parse_protocol_value("0x63").unwrap(), 99);
+        assert_eq!(parse_protocol_value("0143").unwrap(), 99);
+        assert!(parse_protocol_value("bogus").is_err());
+    }
 
     #[test]
     fn test_fnmatch_simple() {

@@ -254,8 +254,7 @@ fn test_address_show_filter_rejected_text() {
 #[test]
 fn test_address_show_filter_rejected_json() {
     with_filter_addresses(|ns| {
-        // Each address rejected by a filter is serialized as an empty JSON
-        // object of its link.
+        // Addresses rejected by a filter are omitted from `addr_info`.
         ns.assert_eq_output(&[
             "-j", "address", "show", DUMMY_NAME, "scope", "global",
         ]);
@@ -319,23 +318,28 @@ fn test_address_show_protocol_filter_hex() {
 }
 
 #[test]
-fn test_address_show_protocol_filter_name_rejected() {
-    with_dummy_iface_empty(|ns| {
-        // iproute2 only accepts numbers for the `proto` filter.
-        ns.exec_cmd_expect_failure(&[
-            "ip",
+fn test_address_show_protocol_filter_name() {
+    with_protocol_addresses(|ns| {
+        ns.assert_eq_output(&[
             "address",
             "show",
+            "dev",
+            DUMMY_NAME,
             "proto",
-            "kernel_lo",
+            "kernel_ll",
         ]);
-        let stderr = ns.ip_rs_exec_cmd_expect_failure(&[
+        ns.assert_eq_output(&[
+            "-j",
             "address",
             "show",
+            "dev",
+            DUMMY_NAME,
             "proto",
-            "kernel_lo",
+            "kernel_ll",
         ]);
-        assert!(!stderr.trim().is_empty());
+        ns.assert_eq_output(&[
+            "address", "show", "dev", DUMMY_NAME, "proto", "unspec",
+        ]);
     });
 }
 
