@@ -16,7 +16,10 @@ use nl_macsec::{
     },
 };
 
-use super::cli::{MacsecModify, invarg, missing_argument, usage_error};
+use super::{
+    cli::{MacsecModify, invarg, missing_argument, usage_error},
+    retry_incomplete_dump,
+};
 
 #[derive(Clone, Copy)]
 struct Sci {
@@ -50,8 +53,7 @@ pub(crate) async fn handle_modify(
 
     let (connection, handle, _) = new_connection()?;
     tokio::spawn(connection);
-    let current = handle
-        .get_all()
+    let current = retry_incomplete_dump(|| handle.get_all())
         .await?
         .into_iter()
         .find(|state| state.ifindex == ifindex);
@@ -64,7 +66,8 @@ pub(crate) async fn handle_modify(
 
     match request {
         MacsecRequest::Apply(config) => {
-            handle.apply(config).execute().await?;
+            retry_incomplete_dump(|| handle.apply(config.clone()).execute())
+                .await?;
         }
         MacsecRequest::Raw(message) => {
             send_raw(&handle, message).await?;
@@ -188,7 +191,7 @@ pub(crate) async fn handle_offload(opts: &[String]) -> Result<(), CliError> {
 
     let (connection, handle, _) = new_connection()?;
     tokio::spawn(connection);
-    handle.set_offload(ifindex, offload).await?;
+    retry_incomplete_dump(|| handle.set_offload(ifindex, offload)).await?;
     Ok(())
 }
 
