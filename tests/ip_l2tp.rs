@@ -236,6 +236,8 @@ fn test_l2tp_show_filter() {
             "6",
         ]);
 
+        // The kernel ignores `tunnel_id` and `session_id` on dump requests,
+        // so iproute2 lists every tunnel and session despite the filters.
         ns.assert_eq_output(&["l2tp", "show", "tunnel", "tunnel_id", "1001"]);
         ns.assert_eq_output(&[
             "-j",
