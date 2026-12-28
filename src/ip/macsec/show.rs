@@ -10,7 +10,7 @@ use nl_macsec::{
 };
 use serde::Serialize;
 
-use super::{add::resolve_ifindex, cli::usage_error};
+use super::{add::resolve_ifindex, cli::usage_error, retry_incomplete_dump};
 
 const SECY_STATS_NAMES: &[&str] = &[
     "OutPktsUntagged",
@@ -293,7 +293,7 @@ pub(crate) async fn handle_show(
     let (connection, handle, _) = new_connection()?;
     tokio::spawn(connection);
 
-    let configs = handle.get_all().await?;
+    let configs = retry_incomplete_dump(|| handle.get_all()).await?;
     Ok(configs
         .into_iter()
         .filter(|config| filter.is_none_or(|ifindex| ifindex == config.ifindex))
