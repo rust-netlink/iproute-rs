@@ -5,10 +5,10 @@ use self::common::{NetnsGuard, with_netns};
 
 const IPIP_NAME: &str = "tdmy-ipip0";
 
-/// Creating an ipip tunnel without explicit local/remote fails with
-/// "File exists" because the kernel creates a default `tunl0` device
-/// with those default parameters. All ipip test cases must specify at
-/// least `local` and `remote`, or use `external`.
+// Creating an ipip tunnel without explicit local/remote fails with
+// "File exists" because the kernel creates a default `tunl0` device
+// with those default parameters. All ipip test cases must specify at
+// least `local` and `remote`, or use `external`.
 
 #[test]
 fn test_ipip_create_and_show_with_local_remote() {

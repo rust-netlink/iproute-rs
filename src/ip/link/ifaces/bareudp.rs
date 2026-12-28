@@ -78,7 +78,7 @@ impl From<&[InfoBareUdp]> for CliLinkInfoDataBareudp {
         for nla in info {
             match nla {
                 InfoBareUdp::Port(v) => dstport = *v,
-                InfoBareUdp::Ethertype(v) => ethertype = *v,
+                InfoBareUdp::EtherType(v) => ethertype = *v,
                 InfoBareUdp::SrcPortMin(v) => srcportmin = Some(*v),
                 InfoBareUdp::MultiprotoMode => multiproto = true,
                 _ => {}
@@ -268,7 +268,7 @@ mod tests {
         assert!(infos.contains(&LinkInfo::Kind(InfoKind::BareUdp)));
         assert!(infos.contains(&LinkInfo::Data(InfoData::BareUdp(vec![
             InfoBareUdp::Port(6635),
-            InfoBareUdp::Ethertype(EthernetProtocol::from(ETH_P_MPLS_UC)),
+            InfoBareUdp::EtherType(EthernetProtocol::from(ETH_P_MPLS_UC)),
         ]))));
     }
 
@@ -287,7 +287,7 @@ mod tests {
         assert!(infos.contains(&LinkInfo::Kind(InfoKind::BareUdp)));
         assert!(infos.contains(&LinkInfo::Data(InfoData::BareUdp(vec![
             InfoBareUdp::Port(6635),
-            InfoBareUdp::Ethertype(EthernetProtocol::from(ETH_P_IP)),
+            InfoBareUdp::EtherType(EthernetProtocol::from(ETH_P_IP)),
             InfoBareUdp::SrcPortMin(1024),
             InfoBareUdp::MultiprotoMode,
         ]))));
@@ -331,7 +331,7 @@ mod tests {
     fn test_bareudp_info_display() {
         let infos = vec![
             InfoBareUdp::Port(6635),
-            InfoBareUdp::Ethertype(EthernetProtocol::from(ETH_P_MPLS_UC)),
+            InfoBareUdp::EtherType(EthernetProtocol::from(ETH_P_MPLS_UC)),
         ];
         let data = CliLinkInfoDataBareudp::from(infos.as_slice());
         let display = format!("{data}");
@@ -342,7 +342,7 @@ mod tests {
     fn test_bareudp_info_display_full() {
         let infos = vec![
             InfoBareUdp::Port(6635),
-            InfoBareUdp::Ethertype(EthernetProtocol::from(ETH_P_IP)),
+            InfoBareUdp::EtherType(EthernetProtocol::from(ETH_P_IP)),
             InfoBareUdp::SrcPortMin(1024),
             InfoBareUdp::MultiprotoMode,
         ];

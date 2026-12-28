@@ -65,7 +65,7 @@ impl From<&[InfoMacVlan]> for CliLinkInfoDataMacVlan {
                 InfoMacVlan::MacAddrData(addrs) => {
                     let mut macs = Vec::new();
                     for addr in addrs {
-                        if let InfoMacVlan::MacAddr(bytes) = addr {
+                        if let rtnetlink::packet_route::link::MacVlanMacAddr::MacAddr(bytes) = addr {
                             macs.push(format!(
                                 "{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
                                 bytes[0],
@@ -153,7 +153,7 @@ impl From<&[InfoMacVtap]> for CliLinkInfoDataMacVtap {
                 InfoMacVtap::MacAddrData(addrs) => {
                     let mut macs = Vec::new();
                     for addr in addrs {
-                        if let InfoMacVtap::MacAddr(bytes) = addr {
+                        if let rtnetlink::packet_route::link::MacVlanMacAddr::MacAddr(bytes) = addr {
                             macs.push(format!(
                                 "{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
                                 bytes[0],

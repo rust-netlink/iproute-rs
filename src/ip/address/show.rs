@@ -127,7 +127,7 @@ const ADDRESS_FLAG_DATA: &[AddressFlagData] = &[
     },
     AddressFlagData {
         name: "nodad",
-        mask: AddressFlags::Nodad,
+        mask: AddressFlags::NoDad,
     },
     AddressFlagData {
         name: "optimistic",
@@ -135,11 +135,11 @@ const ADDRESS_FLAG_DATA: &[AddressFlagData] = &[
     },
     AddressFlagData {
         name: "dadfailed",
-        mask: AddressFlags::Dadfailed,
+        mask: AddressFlags::DadFailed,
     },
     AddressFlagData {
         name: "home",
-        mask: AddressFlags::Homeaddress,
+        mask: AddressFlags::HomeAddress,
     },
     AddressFlagData {
         name: "deprecated",
@@ -158,15 +158,15 @@ const ADDRESS_FLAG_DATA: &[AddressFlagData] = &[
     },
     AddressFlagData {
         name: "mngtmpaddr",
-        mask: AddressFlags::Managetempaddr,
+        mask: AddressFlags::ManageTempAddr,
     },
     AddressFlagData {
         name: "noprefixroute",
-        mask: AddressFlags::Noprefixroute,
+        mask: AddressFlags::NoPrefixRoute,
     },
     AddressFlagData {
         name: "autojoin",
-        mask: AddressFlags::Mcautojoin,
+        mask: AddressFlags::McAutoJoin,
     },
     AddressFlagData {
         name: "stable-privacy",
@@ -525,15 +525,15 @@ impl AddressShowFilter {
                 "primary" => {
                     flags_not_set |= AddressFlags::Secondary;
                 }
-                "nodad" => flags_set |= AddressFlags::Nodad,
+                "nodad" => flags_set |= AddressFlags::NoDad,
                 "optimistic" => flags_set |= AddressFlags::Optimistic,
-                "dadfailed" => flags_set |= AddressFlags::Dadfailed,
-                "home" => flags_set |= AddressFlags::Homeaddress,
+                "dadfailed" => flags_set |= AddressFlags::DadFailed,
+                "home" => flags_set |= AddressFlags::HomeAddress,
                 "deprecated" => flags_set |= AddressFlags::Deprecated,
                 "tentative" => flags_set |= AddressFlags::Tentative,
-                "mngtmpaddr" => flags_set |= AddressFlags::Managetempaddr,
-                "noprefixroute" => flags_set |= AddressFlags::Noprefixroute,
-                "autojoin" => flags_set |= AddressFlags::Mcautojoin,
+                "mngtmpaddr" => flags_set |= AddressFlags::ManageTempAddr,
+                "noprefixroute" => flags_set |= AddressFlags::NoPrefixRoute,
+                "autojoin" => flags_set |= AddressFlags::McAutoJoin,
                 "stable-privacy" => flags_set |= AddressFlags::StablePrivacy,
                 "up" | "down" | "master" | "vrf" | "type" | "group"
                 | "nomaster" | "novf" | "name" => {
@@ -561,15 +561,15 @@ impl AddressShowFilter {
                             "primary" => {
                                 flags_set |= AddressFlags::Secondary;
                             }
-                            "nodad" => flags_not_set |= AddressFlags::Nodad,
+                            "nodad" => flags_not_set |= AddressFlags::NoDad,
                             "optimistic" => {
                                 flags_not_set |= AddressFlags::Optimistic
                             }
                             "dadfailed" => {
-                                flags_not_set |= AddressFlags::Dadfailed
+                                flags_not_set |= AddressFlags::DadFailed
                             }
                             "home" => {
-                                flags_not_set |= AddressFlags::Homeaddress
+                                flags_not_set |= AddressFlags::HomeAddress
                             }
                             "deprecated" => {
                                 flags_not_set |= AddressFlags::Deprecated
@@ -578,13 +578,13 @@ impl AddressShowFilter {
                                 flags_not_set |= AddressFlags::Tentative
                             }
                             "mngtmpaddr" => {
-                                flags_not_set |= AddressFlags::Managetempaddr
+                                flags_not_set |= AddressFlags::ManageTempAddr
                             }
                             "noprefixroute" => {
-                                flags_not_set |= AddressFlags::Noprefixroute
+                                flags_not_set |= AddressFlags::NoPrefixRoute
                             }
                             "autojoin" => {
-                                flags_not_set |= AddressFlags::Mcautojoin
+                                flags_not_set |= AddressFlags::McAutoJoin
                             }
                             "stable-privacy" => {
                                 flags_not_set |= AddressFlags::StablePrivacy
@@ -1030,18 +1030,21 @@ pub(crate) async fn handle_show(
     let (connection, handle, _) = rtnetlink::new_connection()?;
     tokio::spawn(connection);
 
-    let mut address_get_handle = handle.address().get();
+    let mut address_get_handle = handle.address().dump();
 
     if let Some(ref iface_name) = addr_filter.dev_name {
-        let mut links =
-            handle.link().get().match_name(iface_name.clone()).execute();
+        let mut links = handle
+            .link()
+            .dump()
+            .match_name(iface_name.clone())
+            .execute();
         let link = links.try_next().await?.ok_or_else(|| {
             CliError::from(
                 format!("Device \"{iface_name}\" does not exist.").as_str(),
             )
         })?;
         address_get_handle =
-            address_get_handle.set_link_index_filter(link.header.index);
+            address_get_handle.match_ifindex(link.header.index);
     }
 
     // Note: We don't use netlink-level filters for "to" prefix because

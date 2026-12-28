@@ -4,9 +4,9 @@ use std::{ffi::CStr, fmt};
 
 use iproute_rs::{CanDisplay, CanOutput, CliError};
 use nl_macsec::{
-    MacSecCipherId, MacSecOffload, MacSecValidate, MacsecConfig,
-    MacsecRxScConfig, MacsecRxScStats, MacsecSaConfig, MacsecSaStats,
-    MacsecSecyStats, MacsecTxScStats, new_connection,
+    NlMacSecRxScState, NlMacSecRxScStats, NlMacSecSaState, NlMacSecSaStats,
+    NlMacSecSecyStats, NlMacSecState, NlMacSecTxScStats, new_connection,
+    packet_macsec::{MacSecCipherId, MacSecOffload, MacSecValidate},
 };
 use serde::Serialize;
 
@@ -290,7 +290,7 @@ pub(crate) async fn handle_show(
         return Err(usage_error());
     };
 
-    let (connection, mut handle, _) = new_connection()?;
+    let (connection, handle, _) = new_connection()?;
     tokio::spawn(connection);
 
     let configs = handle.get_all().await?;
@@ -302,7 +302,7 @@ pub(crate) async fn handle_show(
 }
 
 fn config_to_cli(
-    config: MacsecConfig,
+    config: NlMacSecState,
     show_stats: bool,
     oneline: bool,
 ) -> CliMacsec {
@@ -338,15 +338,11 @@ fn config_to_cli(
         txsc_stats,
         sa_list: config
             .tx_sa
-            .as_deref()
-            .unwrap_or_default()
             .iter()
             .map(|sa| sa_to_cli(sa, is_xpn, true, show_stats))
             .collect(),
         rx_sc: config
             .rx_sc
-            .as_deref()
-            .unwrap_or_default()
             .iter()
             .map(|sc| rx_sc_to_cli(sc, is_xpn, show_stats))
             .collect(),
@@ -360,7 +356,7 @@ fn config_to_cli(
 }
 
 fn rx_sc_to_cli(
-    config: &MacsecRxScConfig,
+    config: &NlMacSecRxScState,
     is_xpn: bool,
     show_stats: bool,
 ) -> CliMacsecRxsc {
@@ -374,8 +370,6 @@ fn rx_sc_to_cli(
         },
         sa_list: config
             .sa_list
-            .as_deref()
-            .unwrap_or_default()
             .iter()
             .map(|sa| sa_to_cli(sa, is_xpn, false, show_stats))
             .collect(),
@@ -384,7 +378,7 @@ fn rx_sc_to_cli(
 }
 
 fn sa_to_cli(
-    config: &MacsecSaConfig,
+    config: &NlMacSecSaState,
     is_xpn: bool,
     tx: bool,
     show_stats: bool,
@@ -394,7 +388,7 @@ fn sa_to_cli(
         pn: config.pn.unwrap_or_default(),
         ssci: config.ssci.map(|value| format!("{value:#x}")),
         active: config.active.unwrap_or(false),
-        key: hex_string(&config.key_id),
+        key: hex_string(config.key_id.as_bytes()),
         stats: if show_stats {
             sa_stats_from(&config.stats, tx)
         } else {
@@ -406,7 +400,7 @@ fn sa_to_cli(
     }
 }
 
-fn secy_stats_from(stats: &MacsecSecyStats) -> Stats {
+fn secy_stats_from(stats: &NlMacSecSecyStats) -> Stats {
     let mut result = Stats::default();
     result.push("OutPktsUntagged", stats.out_pkts_untagged);
     result.push("InPktsUntagged", stats.in_pkts_untagged);
@@ -419,7 +413,7 @@ fn secy_stats_from(stats: &MacsecSecyStats) -> Stats {
     result
 }
 
-fn txsc_stats_from(stats: &MacsecTxScStats) -> Stats {
+fn txsc_stats_from(stats: &NlMacSecTxScStats) -> Stats {
     let mut result = Stats::default();
     result.push("OutPktsProtected", stats.out_pkts_protected);
     result.push("OutPktsEncrypted", stats.out_pkts_encrypted);
@@ -428,7 +422,7 @@ fn txsc_stats_from(stats: &MacsecTxScStats) -> Stats {
     result
 }
 
-fn rxsc_stats_from(stats: &MacsecRxScStats) -> Stats {
+fn rxsc_stats_from(stats: &NlMacSecRxScStats) -> Stats {
     let mut result = Stats::default();
     result.push("InOctetsValidated", stats.in_octets_validated);
     result.push("InOctetsDecrypted", stats.in_octets_decrypted);
@@ -443,7 +437,7 @@ fn rxsc_stats_from(stats: &MacsecRxScStats) -> Stats {
     result
 }
 
-fn sa_stats_from(stats: &MacsecSaStats, tx: bool) -> Stats {
+fn sa_stats_from(stats: &NlMacSecSaStats, tx: bool) -> Stats {
     let mut result = Stats::default();
     if tx {
         result.push("OutPktsProtected", stats.out_pkts_protected);

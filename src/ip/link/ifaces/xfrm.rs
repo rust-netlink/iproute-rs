@@ -48,7 +48,7 @@ async fn parse_xfrm_dev(
     handle: &rtnetlink::Handle,
     name: &str,
 ) -> Result<u32, CliError> {
-    let mut links = handle.link().get().match_name(name.to_string()).execute();
+    let mut links = handle.link().dump().match_name(name.to_string()).execute();
     use futures_util::TryStreamExt;
     let link = links.try_next().await?.ok_or_else(|| {
         CliError::from(format!("Device \"{name}\" does not exist"))

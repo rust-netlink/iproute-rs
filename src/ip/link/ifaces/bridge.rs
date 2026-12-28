@@ -182,9 +182,9 @@ impl From<&[InfoBridge]> for CliLinkInfoDataBridge {
                 }
                 InfoBridge::RootPort(v) => root_port = *v,
                 InfoBridge::RootPathCost(v) => root_path_cost = *v,
-                InfoBridge::TopologyChange(v) => topology_change = *v,
+                InfoBridge::TopologyChange(v) => topology_change = u8::from(*v),
                 InfoBridge::TopologyChangeDetected(v) => {
-                    topology_change_detected = *v
+                    topology_change_detected = u8::from(*v)
                 }
                 InfoBridge::HelloTimer(v) => hello_timer = *v,
                 InfoBridge::TcnTimer(v) => tcn_timer = *v,
@@ -630,15 +630,15 @@ impl From<&[InfoBridgePort]> for CliLinkInfoDataBridgePort {
                 InfoBridgePort::ConfigPending(v) => {
                     config_pending = if *v { 1 } else { 0 }
                 }
-                InfoBridgePort::ProxyARP(v) => proxy_arp = *v,
-                InfoBridgePort::ProxyARPWifi(v) => proxy_arp_wifi = *v,
+                InfoBridgePort::ProxyArp(v) => proxy_arp = *v,
+                InfoBridgePort::ProxyArpWifi(v) => proxy_arp_wifi = *v,
                 InfoBridgePort::MulticastRouter(v) => {
                     multicast_router = (*v).into()
                 }
                 InfoBridgePort::MulticastFlood(v) => mcast_flood = *v,
                 InfoBridgePort::BroadcastFlood(v) => bcast_flood = *v,
                 InfoBridgePort::MulticastToUnicast(v) => mcast_to_unicast = *v,
-                InfoBridgePort::NeighSupress(v) => neigh_suppress = *v,
+                InfoBridgePort::NeighSuppress(v) => neigh_suppress = *v,
                 InfoBridgePort::NeighVlanSuppress(v) => {
                     neigh_vlan_suppress = Some(*v)
                 }
@@ -1070,12 +1070,12 @@ async fn apply_bridge_port_args(
                 )?));
             }
             "proxy_arp" => {
-                port_data.push(InfoBridgePort::ProxyARP(parse_on_off_01(
+                port_data.push(InfoBridgePort::ProxyArp(parse_on_off_01(
                     v.as_ref(),
                 )?));
             }
             "proxy_arp_wifi" => {
-                port_data.push(InfoBridgePort::ProxyARPWifi(parse_on_off_01(
+                port_data.push(InfoBridgePort::ProxyArpWifi(parse_on_off_01(
                     v.as_ref(),
                 )?));
             }
@@ -1115,7 +1115,7 @@ async fn apply_bridge_port_args(
                 ));
             }
             "neigh_suppress" => {
-                port_data.push(InfoBridgePort::NeighSupress(parse_on_off_01(
+                port_data.push(InfoBridgePort::NeighSuppress(parse_on_off_01(
                     v.as_ref(),
                 )?));
             }

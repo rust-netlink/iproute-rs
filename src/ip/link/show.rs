@@ -7,7 +7,7 @@ use iproute_rs::{
     CanDisplay, CanOutput, CliColor, CliError, mac_to_string, write_with_color,
 };
 use rtnetlink::packet_route::link::{
-    LinkAttribute, LinkExtentMask, LinkFlags, LinkInfo, LinkLayerType,
+    LinkAttribute, LinkExtMask, LinkFlags, LinkInfo, LinkLayerType,
     LinkMessage, LinkVfInfo, Prop, Stats, Stats64, VfInfo, VfInfoBroadcast,
     VfInfoMac, VfLinkState, VfStats as NlVfStats, VfVlan, VlanProtocol,
 };
@@ -1206,11 +1206,11 @@ pub(crate) async fn handle_show(
 
     tokio::spawn(connection);
 
-    let mut link_get = handle.link().get();
+    let mut link_get = handle.link().dump();
     if !filter.novf {
         link_get = link_get.set_filter_mask(
             rtnetlink::packet_route::AddressFamily::Unspec,
-            vec![LinkExtentMask::Vf],
+            LinkExtMask::Vf,
         );
     }
     let link_get_handle = link_get;
@@ -1295,7 +1295,7 @@ pub(crate) async fn parse_nl_msg_to_iface(
         link_type: normalize_link_type(
             &link_layer_type_raw.to_string().to_lowercase(),
         ),
-        is_point_2_point: raw_flags.contains(LinkFlags::Pointopoint),
+        is_point_2_point: raw_flags.contains(LinkFlags::PointToPoint),
         vfinfo_list: None,
         ..Default::default()
     };
@@ -1341,7 +1341,7 @@ pub(crate) async fn parse_nl_msg_to_iface(
             LinkAttribute::Broadcast(mac) => {
                 ret.broadcast = mac_to_string(&mac)
             }
-            LinkAttribute::PermAddress(mac) => {
+            LinkAttribute::PermHwaddr(mac) => {
                 temp_permaddr = mac_to_string(&mac)
             }
             LinkAttribute::Qdisc(qdisc) => ret.qdisc = qdisc,
@@ -1462,11 +1462,10 @@ fn parse_vf_info(vf: LinkVfInfo, show_stats: bool) -> CliVfInfo {
             }
             VfInfo::SpoofCheck(s) => {
                 info.vf_id = s.vf_id;
-                if s.enabled {
-                    info.spoofchk = Some(true);
-                } else {
-                    info.spoofchk = Some(false);
-                }
+                info.spoofchk = Some(
+                    s.setting
+                        == rtnetlink::packet_route::link::VfSetting::Enabled,
+                );
             }
             VfInfo::LinkState(ls) => {
                 info.vf_id = ls.vf_id;
@@ -1480,11 +1479,17 @@ fn parse_vf_info(vf: LinkVfInfo, show_stats: bool) -> CliVfInfo {
             }
             VfInfo::RssQueryEn(q) => {
                 info.vf_id = q.vf_id;
-                info.query_rss_en = Some(q.enabled);
+                info.query_rss_en = Some(
+                    q.setting
+                        == rtnetlink::packet_route::link::VfSetting::Enabled,
+                );
             }
             VfInfo::Trust(t) => {
                 info.vf_id = t.vf_id;
-                info.trust = Some(t.enabled);
+                info.trust = Some(
+                    t.setting
+                        == rtnetlink::packet_route::link::VfSetting::Enabled,
+                );
             }
             VfInfo::IbNodeGuid(g) => {
                 info.vf_id = g.vf_id;
@@ -1717,10 +1722,10 @@ async fn get_netns_id_from_fd(
     handle: &mut rtnetlink::Handle,
     fd: u32,
 ) -> Option<i32> {
-    let mut nsid_msg = rtnetlink::packet_route::nsid::NsidMessage::default();
+    let mut nsid_msg = rtnetlink::packet_route::nsid::NsIdMessage::default();
     nsid_msg
         .attributes
-        .push(rtnetlink::packet_route::nsid::NsidAttribute::Fd(fd));
+        .push(rtnetlink::packet_route::nsid::NsIdAttribute::Fd(fd));
     let mut nsid_req = rtnetlink::packet_core::NetlinkMessage::new(
         rtnetlink::packet_core::NetlinkHeader::default(),
         rtnetlink::packet_core::NetlinkPayload::InnerMessage(
@@ -1739,7 +1744,7 @@ async fn get_netns_id_from_fd(
             return None;
         };
         for attr in payload.attributes {
-            if let rtnetlink::packet_route::nsid::NsidAttribute::Id(id) = attr {
+            if let rtnetlink::packet_route::nsid::NsIdAttribute::Id(id) = attr {
                 return Some(id);
             }
         }

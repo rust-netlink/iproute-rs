@@ -9,7 +9,7 @@ use rtnetlink::{
         Emitable, NLM_F_ACK, NLM_F_CREATE, NLM_F_REQUEST, NetlinkMessage,
         NetlinkPayload,
     },
-    packet_route::{RouteNetlinkMessage, route::RouteMessage},
+    packet_route::RouteNetlinkMessage,
 };
 
 use super::show::{RouteShowFilter, parse_nl_msg_to_route};
@@ -40,7 +40,7 @@ pub(crate) async fn handle_save(opts: &[String]) -> Result<(), CliError> {
     tokio::spawn(connection);
 
     let mut link_map = std::collections::HashMap::new();
-    let mut links = handle.link().get().execute();
+    let mut links = handle.link().dump().execute();
     while let Ok(Some(link)) = links.try_next().await {
         let ifname = link
             .attributes
@@ -58,8 +58,7 @@ pub(crate) async fn handle_save(opts: &[String]) -> Result<(), CliError> {
         link_map.insert(link.header.index, ifname);
     }
 
-    let msg = RouteMessage::default();
-    let mut routes = handle.route().get(msg).execute();
+    let mut routes = handle.route().dump().execute();
 
     while let Ok(Some(nl_msg)) = routes.try_next().await {
         let route = parse_nl_msg_to_route(nl_msg.clone(), false, &link_map);
@@ -99,7 +98,7 @@ pub(crate) async fn handle_restore() -> Result<(), CliError> {
         return Err(CliError::from(format!("Magic mismatch ({magic:#x})")));
     }
 
-    let (connection, mut handle, _) = rtnetlink::new_connection()?;
+    let (connection, handle, _) = rtnetlink::new_connection()?;
     tokio::spawn(connection);
 
     loop {
@@ -143,8 +142,8 @@ pub(crate) async fn handle_restore() -> Result<(), CliError> {
         while let Some(resp) = response.next().await {
             let resp = resp?;
             if let NetlinkPayload::Error(err) = resp.payload
-                && let Some(code) = err.code
-                && code.get() != -libc::EEXIST
+                && err.code != 0
+                && err.code != -libc::EEXIST
             {
                 return Err(CliError::from(format!(
                     "Received a netlink error message {err}"

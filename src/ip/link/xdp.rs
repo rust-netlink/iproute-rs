@@ -3,7 +3,7 @@
 use std::{fs, mem::size_of, slice};
 
 use iproute_rs::CliError;
-use rtnetlink::packet_route::link::LinkXdp;
+use rtnetlink::packet_route::link::{LinkXdp, XdpFlags};
 
 const XDP_FLAGS_UPDATE_IF_NOEXIST: u32 = 1;
 const XDP_FLAGS_SKB_MODE: u32 = 2;
@@ -422,7 +422,9 @@ pub(crate) fn build_xdp_attrs(
         XdpAction::Off => {
             xdp.push(LinkXdp::Fd(-1));
             if config.mode_flags != 0 {
-                xdp.push(LinkXdp::Flags(config.mode_flags));
+                xdp.push(LinkXdp::Flags(XdpFlags::from_bits_retain(
+                    config.mode_flags,
+                )));
             }
         }
         XdpAction::Object {
@@ -434,14 +436,14 @@ pub(crate) fn build_xdp_attrs(
             xdp.push(LinkXdp::Fd(fd));
             let mut flags = config.mode_flags;
             flags |= XDP_FLAGS_UPDATE_IF_NOEXIST;
-            xdp.push(LinkXdp::Flags(flags));
+            xdp.push(LinkXdp::Flags(XdpFlags::from_bits_retain(flags)));
         }
         XdpAction::Pinned { file } => {
             let fd = bpf_obj_get(file)?;
             xdp.push(LinkXdp::Fd(fd));
             let mut flags = config.mode_flags;
             flags |= XDP_FLAGS_UPDATE_IF_NOEXIST;
-            xdp.push(LinkXdp::Flags(flags));
+            xdp.push(LinkXdp::Flags(XdpFlags::from_bits_retain(flags)));
         }
     }
 
@@ -786,7 +788,7 @@ mod tests {
         assert_eq!(attrs.len(), 2);
         assert!(matches!(attrs[0], LinkXdp::Fd(-1)));
         assert!(
-            matches!(attrs[1], LinkXdp::Flags(f) if f == XDP_FLAGS_SKB_MODE)
+            matches!(attrs[1], LinkXdp::Flags(f) if f == XdpFlags::SkbMode)
         );
     }
 }

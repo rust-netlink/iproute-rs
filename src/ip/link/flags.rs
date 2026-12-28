@@ -6,18 +6,18 @@ use rtnetlink::packet_route::link::LinkFlags;
 const IPROUTE2_FLAGS_ORDER: [LinkFlags; 18] = [
     LinkFlags::Loopback,
     LinkFlags::Broadcast,
-    LinkFlags::Pointopoint,
+    LinkFlags::PointToPoint,
     LinkFlags::Multicast,
-    LinkFlags::Noarp,
-    LinkFlags::Allmulti,
+    LinkFlags::NoArp,
+    LinkFlags::AllMulti,
     LinkFlags::Promisc,
     LinkFlags::Controller,
     LinkFlags::Port,
     LinkFlags::Debug,
     LinkFlags::Dynamic,
-    LinkFlags::Automedia,
-    LinkFlags::Portsel,
-    LinkFlags::Notrailers,
+    LinkFlags::AutoMedia,
+    LinkFlags::PortSel,
+    LinkFlags::NoTrailers,
     LinkFlags::Up,
     LinkFlags::LowerUp,
     LinkFlags::Dormant,
@@ -36,7 +36,10 @@ pub fn link_flags_to_string(mut flags: LinkFlags) -> Vec<String> {
 
     for flag in IPROUTE2_FLAGS_ORDER {
         if flags.contains(flag) {
-            if flag == LinkFlags::Port {
+            if flag == LinkFlags::PointToPoint {
+                ret.push("POINTOPOINT".into());
+                flags.remove(flag)
+            } else if flag == LinkFlags::Port {
                 ret.push("SLAVE".into());
                 flags.remove(flag)
             } else if flag == LinkFlags::Controller {

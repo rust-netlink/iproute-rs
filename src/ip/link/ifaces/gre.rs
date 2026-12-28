@@ -10,8 +10,8 @@ use iproute_rs::CliError;
 use rtnetlink::{
     LinkGre, LinkGre6, LinkMessageBuilder,
     packet_route::link::{
-        ErSpanDir, GreEncapFlags, GreEncapType, GreIOFlags, InfoGre, InfoGre6,
-        InfoKind, LinkInfo,
+        ErSpanDir, ErSpanVersion, GreIoFlags, InfoGre, InfoGre6, InfoKind,
+        LinkInfo, TunnelEncapFlags, TunnelEncapType,
     },
 };
 use serde::Serialize;
@@ -33,18 +33,18 @@ pub(crate) struct CliLinkInfoDataGre {
     #[serde(skip_serializing_if = "is_false")]
     collect_metadata: bool,
     #[serde(skip)]
-    iflags: GreIOFlags,
+    iflags: GreIoFlags,
     #[serde(skip)]
-    oflags: GreIOFlags,
+    oflags: GreIoFlags,
     #[serde(skip)]
     ikey: Option<u32>,
     #[serde(skip)]
     okey: Option<u32>,
     fwmark: Option<u32>,
     #[serde(skip)]
-    encap_type: Option<GreEncapType>,
+    encap_type: Option<TunnelEncapType>,
     #[serde(skip)]
-    encap_flags: Option<GreEncapFlags>,
+    encap_flags: Option<TunnelEncapFlags>,
     #[serde(skip)]
     encap_sport: Option<u16>,
     #[serde(skip)]
@@ -88,8 +88,8 @@ impl From<&[InfoGre]> for CliLinkInfoDataGre {
         let mut tos = None;
         let mut pmtudisc = None;
         let mut collect_metadata = false;
-        let mut iflags = GreIOFlags::empty();
-        let mut oflags = GreIOFlags::empty();
+        let mut iflags = GreIoFlags::empty();
+        let mut oflags = GreIoFlags::empty();
         let mut ikey = None;
         let mut okey = None;
         let mut fwmark = None;
@@ -111,19 +111,19 @@ impl From<&[InfoGre]> for CliLinkInfoDataGre {
                 InfoGre::Local(v) => local = Some(IpAddr::V4(*v)),
                 InfoGre::Ttl(v) => ttl = Some(*v),
                 InfoGre::Tos(v) => tos = Some(*v),
-                InfoGre::PathMTUDiscovery(v) => pmtudisc = Some(*v),
+                InfoGre::PathMtuDiscovery(v) => pmtudisc = Some(*v),
                 InfoGre::CollectMetadata => collect_metadata = true,
                 InfoGre::IFlags(v) => iflags = *v,
                 InfoGre::OFlags(v) => oflags = *v,
                 InfoGre::IKey(v) => ikey = Some(*v),
                 InfoGre::OKey(v) => okey = Some(*v),
-                InfoGre::FwMask(v) => fwmark = Some(*v),
+                InfoGre::FwMark(v) => fwmark = Some(*v),
                 InfoGre::EncapType(v) => encap_type = Some(*v),
                 InfoGre::EncapFlags(v) => encap_flags = Some(*v),
                 InfoGre::SourcePort(v) => encap_sport = Some(*v),
                 InfoGre::DestinationPort(v) => encap_dport = Some(*v),
                 InfoGre::ErSpanIndex(v) => erspan_index = Some(*v),
-                InfoGre::ErSpanVer(v) => erspan_ver = Some(*v),
+                InfoGre::ErSpanVer(v) => erspan_ver = Some(u8::from(*v)),
                 InfoGre::ErSpanDir(v) => erspan_dir = Some(*v),
                 InfoGre::ErSpanHwId(v) => erspan_hwid = Some(*v),
                 _ => (),
@@ -165,11 +165,11 @@ impl From<&[InfoGre6]> for CliLinkInfoDataGre {
         let mut remote = None;
         let mut local = None;
         let mut ttl = None;
-        let mut tos = None;
+        let tos: Option<u8> = None;
         let pmtudisc = None;
         let mut collect_metadata = false;
-        let mut iflags = GreIOFlags::empty();
-        let mut oflags = GreIOFlags::empty();
+        let mut iflags = GreIoFlags::empty();
+        let mut oflags = GreIoFlags::empty();
         let mut ikey = None;
         let mut okey = None;
         let mut fwmark = None;
@@ -195,16 +195,15 @@ impl From<&[InfoGre6]> for CliLinkInfoDataGre {
                 InfoGre6::OFlags(v) => oflags = *v,
                 InfoGre6::IKey(v) => ikey = Some(*v),
                 InfoGre6::OKey(v) => okey = Some(*v),
-                InfoGre6::FwMask(v) => fwmark = Some(*v),
-                InfoGre6::Tos(v) => tos = Some(*v),
+                InfoGre6::FwMark(v) => fwmark = Some(*v),
                 InfoGre6::EncapType(v) => encap_type = Some(*v),
                 InfoGre6::EncapFlags(v) => encap_flags = Some(*v),
                 InfoGre6::SourcePort(v) => encap_sport = Some(*v),
                 InfoGre6::DestinationPort(v) => encap_dport = Some(*v),
                 InfoGre6::EncapLimit(v) => encap_limit = Some(*v),
-                InfoGre6::FlowLabel(v) => flow_label = Some(*v),
+                InfoGre6::FlowInfo(v) => flow_label = Some(*v),
                 InfoGre6::ErSpanIndex(v) => erspan_index = Some(*v),
-                InfoGre6::ErSpanVer(v) => erspan_ver = Some(*v),
+                InfoGre6::ErSpanVer(v) => erspan_ver = Some(u8::from(*v)),
                 InfoGre6::ErSpanDir(v) => erspan_dir = Some(*v),
                 InfoGre6::ErSpanHwId(v) => erspan_hwid = Some(*v),
                 _ => (),
@@ -329,26 +328,26 @@ impl std::fmt::Display for CliLinkInfoDataGre {
 
         let ikey_str = self.ikey.map(key_to_str);
         let okey_str = self.okey.map(key_to_str);
-        if self.iflags.contains(GreIOFlags::Key)
+        if self.iflags.contains(GreIoFlags::Key)
             && let Some(v) = &ikey_str
         {
             emit!("ikey {v}");
         }
-        if self.oflags.contains(GreIOFlags::Key)
+        if self.oflags.contains(GreIoFlags::Key)
             && let Some(v) = &okey_str
         {
             emit!("okey {v}");
         }
-        if self.iflags.contains(GreIOFlags::Seq) {
+        if self.iflags.contains(GreIoFlags::Seq) {
             emit!("iseq");
         }
-        if self.oflags.contains(GreIOFlags::Seq) {
+        if self.oflags.contains(GreIoFlags::Seq) {
             emit!("oseq");
         }
-        if self.iflags.contains(GreIOFlags::Checksum) {
+        if self.iflags.contains(GreIoFlags::Checksum) {
             emit!("icsum");
         }
-        if self.oflags.contains(GreIOFlags::Checksum) {
+        if self.oflags.contains(GreIoFlags::Checksum) {
             emit!("ocsum");
         }
 
@@ -359,7 +358,7 @@ impl std::fmt::Display for CliLinkInfoDataGre {
         }
 
         if let Some(encap) = self.encap_type
-            && encap != GreEncapType::None
+            && encap != TunnelEncapType::None
         {
             emit!("encap {encap}");
             match self.encap_sport {
@@ -370,17 +369,17 @@ impl std::fmt::Display for CliLinkInfoDataGre {
                 emit!("dport {v}");
             }
             if let Some(flags) = self.encap_flags {
-                if flags.contains(GreEncapFlags::Checksum) {
+                if flags.contains(TunnelEncapFlags::Csum) {
                     emit!("encap-csum");
                 } else {
                     emit!("noencap-csum");
                 }
-                if flags.contains(GreEncapFlags::Checksum6) {
+                if flags.contains(TunnelEncapFlags::Csum6) {
                     emit!("encap-udp6-csum");
                 } else {
                     emit!("noencap-udp6-csum");
                 }
-                if flags.contains(GreEncapFlags::RemoteChecksum) {
+                if flags.contains(TunnelEncapFlags::RemCsum) {
                     emit!("encap-remcsum");
                 } else {
                     emit!("noencap-remcsum");
@@ -460,8 +459,11 @@ impl LinkBaseConf {
         handle: &rtnetlink::Handle,
     ) -> Result<LinkMessageBuilder<LinkGre>, CliError> {
         let mut builder = LinkGre::new_erspan(&self.name);
-        let flags = GreIOFlags::Key | GreIOFlags::Seq;
-        builder = builder.erspan_ver(1).iflags(flags).oflags(flags);
+        let flags = GreIoFlags::Key | GreIoFlags::Seq;
+        builder = builder
+            .erspan_ver(ErSpanVersion::V1)
+            .iflags(flags)
+            .oflags(flags);
         builder = build_gre_opts(builder, self, handle).await?;
         Ok(builder)
     }
@@ -489,8 +491,11 @@ impl LinkBaseConf {
         handle: &rtnetlink::Handle,
     ) -> Result<LinkMessageBuilder<LinkGre6>, CliError> {
         let mut builder = LinkGre6::new_ip6erspan(&self.name);
-        let flags = GreIOFlags::Key | GreIOFlags::Seq;
-        builder = builder.erspan_ver(1).iflags(flags).oflags(flags);
+        let flags = GreIoFlags::Key | GreIoFlags::Seq;
+        builder = builder
+            .erspan_ver(ErSpanVersion::V1)
+            .iflags(flags)
+            .oflags(flags);
         builder = build_gre6_opts(builder, self, handle).await?;
         Ok(builder)
     }
@@ -569,9 +574,9 @@ async fn build_gre_opts(
                 };
                 builder = builder
                     .ikey(key)
-                    .iflags(GreIOFlags::Key)
+                    .iflags(GreIoFlags::Key)
                     .okey(key)
-                    .oflags(GreIOFlags::Key);
+                    .oflags(GreIoFlags::Key);
             }
             "ikey" => {
                 let v = next_val()?;
@@ -582,7 +587,7 @@ async fn build_gre_opts(
                         CliError::from(format!("invalid ikey: {v}"))
                     })?
                 };
-                builder = builder.ikey(key).iflags(GreIOFlags::Key);
+                builder = builder.ikey(key).iflags(GreIoFlags::Key);
             }
             "okey" => {
                 let v = next_val()?;
@@ -593,68 +598,68 @@ async fn build_gre_opts(
                         CliError::from(format!("invalid okey: {v}"))
                     })?
                 };
-                builder = builder.okey(key).oflags(GreIOFlags::Key);
+                builder = builder.okey(key).oflags(GreIoFlags::Key);
             }
             "seq" => {
                 builder =
-                    builder.iflags(GreIOFlags::Seq).oflags(GreIOFlags::Seq);
+                    builder.iflags(GreIoFlags::Seq).oflags(GreIoFlags::Seq);
             }
             "iseq" => {
-                builder = builder.iflags(GreIOFlags::Seq);
+                builder = builder.iflags(GreIoFlags::Seq);
             }
             "noseq" => {
                 builder = builder
-                    .iflags(GreIOFlags::empty())
-                    .oflags(GreIOFlags::empty());
+                    .iflags(GreIoFlags::empty())
+                    .oflags(GreIoFlags::empty());
             }
             "noiseq" => {
-                builder = builder.iflags(GreIOFlags::empty());
+                builder = builder.iflags(GreIoFlags::empty());
             }
             "oseq" => {
-                builder = builder.oflags(GreIOFlags::Seq);
+                builder = builder.oflags(GreIoFlags::Seq);
             }
             "nooseq" => {
-                builder = builder.oflags(GreIOFlags::empty());
+                builder = builder.oflags(GreIoFlags::empty());
             }
             "csum" => {
                 builder = builder
-                    .iflags(GreIOFlags::Checksum)
-                    .oflags(GreIOFlags::Checksum);
+                    .iflags(GreIoFlags::Checksum)
+                    .oflags(GreIoFlags::Checksum);
             }
             "icsum" => {
-                builder = builder.iflags(GreIOFlags::Checksum);
+                builder = builder.iflags(GreIoFlags::Checksum);
             }
             "nocsum" => {
                 builder = builder
-                    .iflags(GreIOFlags::empty())
-                    .oflags(GreIOFlags::empty());
+                    .iflags(GreIoFlags::empty())
+                    .oflags(GreIoFlags::empty());
             }
             "noicsum" => {
-                builder = builder.iflags(GreIOFlags::empty());
+                builder = builder.iflags(GreIoFlags::empty());
             }
             "ocsum" => {
-                builder = builder.oflags(GreIOFlags::Checksum);
+                builder = builder.oflags(GreIoFlags::Checksum);
             }
             "noocsum" => {
-                builder = builder.oflags(GreIOFlags::empty());
+                builder = builder.oflags(GreIoFlags::empty());
             }
             "external" => {
                 metadata = true;
             }
             "noencap" => {
-                builder = builder.encap_type(GreEncapType::None);
+                builder = builder.encap_type(TunnelEncapType::None);
             }
             "encap" => {
                 let v = next_val()?;
                 match v.as_str() {
                     "fou" => {
-                        builder = builder.encap_type(GreEncapType::Fou);
+                        builder = builder.encap_type(TunnelEncapType::Fou);
                     }
                     "gue" => {
-                        builder = builder.encap_type(GreEncapType::Gue);
+                        builder = builder.encap_type(TunnelEncapType::Gue);
                     }
                     "none" => {
-                        builder = builder.encap_type(GreEncapType::None);
+                        builder = builder.encap_type(TunnelEncapType::None);
                     }
                     _ => {
                         return Err(CliError::from(format!(
@@ -678,22 +683,22 @@ async fn build_gre_opts(
                 builder = builder.encap_dport(port);
             }
             "encap-csum" => {
-                builder = builder.encap_flags(GreEncapFlags::Checksum);
+                builder = builder.encap_flags(TunnelEncapFlags::Csum);
             }
             "noencap-csum" => {
-                builder = builder.encap_flags(GreEncapFlags::empty());
+                builder = builder.encap_flags(TunnelEncapFlags::empty());
             }
             "encap-udp6-csum" => {
-                builder = builder.encap_flags(GreEncapFlags::Checksum6);
+                builder = builder.encap_flags(TunnelEncapFlags::Csum6);
             }
             "noencap-udp6-csum" => {
-                builder = builder.encap_flags(GreEncapFlags::empty());
+                builder = builder.encap_flags(TunnelEncapFlags::empty());
             }
             "encap-remcsum" => {
-                builder = builder.encap_flags(GreEncapFlags::RemoteChecksum);
+                builder = builder.encap_flags(TunnelEncapFlags::RemCsum);
             }
             "noencap-remcsum" => {
-                builder = builder.encap_flags(GreEncapFlags::empty());
+                builder = builder.encap_flags(TunnelEncapFlags::empty());
             }
             "fwmark" => {
                 let v = next_val()?;
@@ -728,7 +733,7 @@ async fn build_gre_opts(
                 if ver > 2 {
                     return Err(CliError::from("erspan version must be 0/1/2"));
                 }
-                builder = builder.erspan_ver(ver);
+                builder = builder.erspan_ver(ErSpanVersion::from(ver));
             }
             "erspan_dir" => {
                 let v = next_val()?;
@@ -802,7 +807,7 @@ async fn build_gre_entries_set(
                 let v = next_val()?;
                 use futures_util::TryStreamExt;
                 let mut links =
-                    handle.link().get().match_name(v.to_string()).execute();
+                    handle.link().dump().match_name(v.to_string()).execute();
                 let link = links.try_next().await?.ok_or_else(|| {
                     CliError::from(format!("Device \"{v}\" does not exist"))
                 })?;
@@ -851,9 +856,9 @@ async fn build_gre_entries_set(
                 };
                 builder = builder
                     .ikey(key)
-                    .iflags(GreIOFlags::Key)
+                    .iflags(GreIoFlags::Key)
                     .okey(key)
-                    .oflags(GreIOFlags::Key);
+                    .oflags(GreIoFlags::Key);
             }
             "ikey" => {
                 let v = next_val()?;
@@ -864,7 +869,7 @@ async fn build_gre_entries_set(
                         CliError::from(format!("invalid ikey: {v}"))
                     })?
                 };
-                builder = builder.ikey(key).iflags(GreIOFlags::Key);
+                builder = builder.ikey(key).iflags(GreIoFlags::Key);
             }
             "okey" => {
                 let v = next_val()?;
@@ -875,68 +880,68 @@ async fn build_gre_entries_set(
                         CliError::from(format!("invalid okey: {v}"))
                     })?
                 };
-                builder = builder.okey(key).oflags(GreIOFlags::Key);
+                builder = builder.okey(key).oflags(GreIoFlags::Key);
             }
             "seq" => {
                 builder =
-                    builder.iflags(GreIOFlags::Seq).oflags(GreIOFlags::Seq);
+                    builder.iflags(GreIoFlags::Seq).oflags(GreIoFlags::Seq);
             }
             "iseq" => {
-                builder = builder.iflags(GreIOFlags::Seq);
+                builder = builder.iflags(GreIoFlags::Seq);
             }
             "noseq" => {
                 builder = builder
-                    .iflags(GreIOFlags::empty())
-                    .oflags(GreIOFlags::empty());
+                    .iflags(GreIoFlags::empty())
+                    .oflags(GreIoFlags::empty());
             }
             "noiseq" => {
-                builder = builder.iflags(GreIOFlags::empty());
+                builder = builder.iflags(GreIoFlags::empty());
             }
             "oseq" => {
-                builder = builder.oflags(GreIOFlags::Seq);
+                builder = builder.oflags(GreIoFlags::Seq);
             }
             "nooseq" => {
-                builder = builder.oflags(GreIOFlags::empty());
+                builder = builder.oflags(GreIoFlags::empty());
             }
             "csum" => {
                 builder = builder
-                    .iflags(GreIOFlags::Checksum)
-                    .oflags(GreIOFlags::Checksum);
+                    .iflags(GreIoFlags::Checksum)
+                    .oflags(GreIoFlags::Checksum);
             }
             "icsum" => {
-                builder = builder.iflags(GreIOFlags::Checksum);
+                builder = builder.iflags(GreIoFlags::Checksum);
             }
             "nocsum" => {
                 builder = builder
-                    .iflags(GreIOFlags::empty())
-                    .oflags(GreIOFlags::empty());
+                    .iflags(GreIoFlags::empty())
+                    .oflags(GreIoFlags::empty());
             }
             "noicsum" => {
-                builder = builder.iflags(GreIOFlags::empty());
+                builder = builder.iflags(GreIoFlags::empty());
             }
             "ocsum" => {
-                builder = builder.oflags(GreIOFlags::Checksum);
+                builder = builder.oflags(GreIoFlags::Checksum);
             }
             "noocsum" => {
-                builder = builder.oflags(GreIOFlags::empty());
+                builder = builder.oflags(GreIoFlags::empty());
             }
             "external" => {
                 metadata = true;
             }
             "noencap" => {
-                builder = builder.encap_type(GreEncapType::None);
+                builder = builder.encap_type(TunnelEncapType::None);
             }
             "encap" => {
                 let v = next_val()?;
                 match v.as_str() {
                     "fou" => {
-                        builder = builder.encap_type(GreEncapType::Fou);
+                        builder = builder.encap_type(TunnelEncapType::Fou);
                     }
                     "gue" => {
-                        builder = builder.encap_type(GreEncapType::Gue);
+                        builder = builder.encap_type(TunnelEncapType::Gue);
                     }
                     "none" => {
-                        builder = builder.encap_type(GreEncapType::None);
+                        builder = builder.encap_type(TunnelEncapType::None);
                     }
                     _ => {
                         return Err(CliError::from(format!(
@@ -960,22 +965,22 @@ async fn build_gre_entries_set(
                 builder = builder.encap_dport(port);
             }
             "encap-csum" => {
-                builder = builder.encap_flags(GreEncapFlags::Checksum);
+                builder = builder.encap_flags(TunnelEncapFlags::Csum);
             }
             "noencap-csum" => {
-                builder = builder.encap_flags(GreEncapFlags::empty());
+                builder = builder.encap_flags(TunnelEncapFlags::empty());
             }
             "encap-udp6-csum" => {
-                builder = builder.encap_flags(GreEncapFlags::Checksum6);
+                builder = builder.encap_flags(TunnelEncapFlags::Csum6);
             }
             "noencap-udp6-csum" => {
-                builder = builder.encap_flags(GreEncapFlags::empty());
+                builder = builder.encap_flags(TunnelEncapFlags::empty());
             }
             "encap-remcsum" => {
-                builder = builder.encap_flags(GreEncapFlags::RemoteChecksum);
+                builder = builder.encap_flags(TunnelEncapFlags::RemCsum);
             }
             "noencap-remcsum" => {
-                builder = builder.encap_flags(GreEncapFlags::empty());
+                builder = builder.encap_flags(TunnelEncapFlags::empty());
             }
             "fwmark" => {
                 let v = next_val()?;
@@ -1010,7 +1015,7 @@ async fn build_gre_entries_set(
                 if ver > 2 {
                     return Err(CliError::from("erspan version must be 0/1/2"));
                 }
-                builder = builder.erspan_ver(ver);
+                builder = builder.erspan_ver(ErSpanVersion::from(ver));
             }
             "erspan_dir" => {
                 let v = next_val()?;
@@ -1145,97 +1150,97 @@ async fn build_gre6_opts(
                     .map_err(|_| CliError::from(format!("invalid key: {v}")))?;
                 builder = builder
                     .ikey(key)
-                    .iflags(GreIOFlags::Key)
+                    .iflags(GreIoFlags::Key)
                     .okey(key)
-                    .oflags(GreIOFlags::Key);
+                    .oflags(GreIoFlags::Key);
             }
             "ikey" => {
                 let v = next_val()?;
                 let key: u32 = v.parse().map_err(|_| {
                     CliError::from(format!("invalid ikey: {v}"))
                 })?;
-                builder = builder.ikey(key).iflags(GreIOFlags::Key);
+                builder = builder.ikey(key).iflags(GreIoFlags::Key);
             }
             "okey" => {
                 let v = next_val()?;
                 let key: u32 = v.parse().map_err(|_| {
                     CliError::from(format!("invalid okey: {v}"))
                 })?;
-                builder = builder.okey(key).oflags(GreIOFlags::Key);
+                builder = builder.okey(key).oflags(GreIoFlags::Key);
             }
             "nokey" => {
                 builder = builder
                     .ikey(0)
-                    .iflags(GreIOFlags::empty())
+                    .iflags(GreIoFlags::empty())
                     .okey(0)
-                    .oflags(GreIOFlags::empty());
+                    .oflags(GreIoFlags::empty());
             }
             "noikey" => {
-                builder = builder.ikey(0).iflags(GreIOFlags::empty());
+                builder = builder.ikey(0).iflags(GreIoFlags::empty());
             }
             "nookey" => {
-                builder = builder.okey(0).oflags(GreIOFlags::empty());
+                builder = builder.okey(0).oflags(GreIoFlags::empty());
             }
             "seq" => {
                 builder =
-                    builder.iflags(GreIOFlags::Seq).oflags(GreIOFlags::Seq);
+                    builder.iflags(GreIoFlags::Seq).oflags(GreIoFlags::Seq);
             }
             "iseq" => {
-                builder = builder.iflags(GreIOFlags::Seq);
+                builder = builder.iflags(GreIoFlags::Seq);
             }
             "noseq" => {
                 builder = builder
-                    .iflags(GreIOFlags::empty())
-                    .oflags(GreIOFlags::empty());
+                    .iflags(GreIoFlags::empty())
+                    .oflags(GreIoFlags::empty());
             }
             "noiseq" => {
-                builder = builder.iflags(GreIOFlags::empty());
+                builder = builder.iflags(GreIoFlags::empty());
             }
             "oseq" => {
-                builder = builder.oflags(GreIOFlags::Seq);
+                builder = builder.oflags(GreIoFlags::Seq);
             }
             "nooseq" => {
-                builder = builder.oflags(GreIOFlags::empty());
+                builder = builder.oflags(GreIoFlags::empty());
             }
             "csum" => {
                 builder = builder
-                    .iflags(GreIOFlags::Checksum)
-                    .oflags(GreIOFlags::Checksum);
+                    .iflags(GreIoFlags::Checksum)
+                    .oflags(GreIoFlags::Checksum);
             }
             "icsum" => {
-                builder = builder.iflags(GreIOFlags::Checksum);
+                builder = builder.iflags(GreIoFlags::Checksum);
             }
             "nocsum" => {
                 builder = builder
-                    .iflags(GreIOFlags::empty())
-                    .oflags(GreIOFlags::empty());
+                    .iflags(GreIoFlags::empty())
+                    .oflags(GreIoFlags::empty());
             }
             "noicsum" => {
-                builder = builder.iflags(GreIOFlags::empty());
+                builder = builder.iflags(GreIoFlags::empty());
             }
             "ocsum" => {
-                builder = builder.oflags(GreIOFlags::Checksum);
+                builder = builder.oflags(GreIoFlags::Checksum);
             }
             "noocsum" => {
-                builder = builder.oflags(GreIOFlags::empty());
+                builder = builder.oflags(GreIoFlags::empty());
             }
             "external" => {
                 metadata = true;
             }
             "noencap" => {
-                builder = builder.encap_type(GreEncapType::None);
+                builder = builder.encap_type(TunnelEncapType::None);
             }
             "encap" => {
                 let v = next_val()?;
                 match v.as_str() {
                     "fou" => {
-                        builder = builder.encap_type(GreEncapType::Fou);
+                        builder = builder.encap_type(TunnelEncapType::Fou);
                     }
                     "gue" => {
-                        builder = builder.encap_type(GreEncapType::Gue);
+                        builder = builder.encap_type(TunnelEncapType::Gue);
                     }
                     "none" => {
-                        builder = builder.encap_type(GreEncapType::None);
+                        builder = builder.encap_type(TunnelEncapType::None);
                     }
                     _ => {
                         return Err(CliError::from(format!(
@@ -1259,22 +1264,22 @@ async fn build_gre6_opts(
                 builder = builder.encap_dport(port);
             }
             "encap-csum" => {
-                builder = builder.encap_flags(GreEncapFlags::Checksum);
+                builder = builder.encap_flags(TunnelEncapFlags::Csum);
             }
             "noencap-csum" => {
-                builder = builder.encap_flags(GreEncapFlags::empty());
+                builder = builder.encap_flags(TunnelEncapFlags::empty());
             }
             "encap-udp6-csum" => {
-                builder = builder.encap_flags(GreEncapFlags::Checksum6);
+                builder = builder.encap_flags(TunnelEncapFlags::Csum6);
             }
             "noencap-udp6-csum" => {
-                builder = builder.encap_flags(GreEncapFlags::empty());
+                builder = builder.encap_flags(TunnelEncapFlags::empty());
             }
             "encap-remcsum" => {
-                builder = builder.encap_flags(GreEncapFlags::RemoteChecksum);
+                builder = builder.encap_flags(TunnelEncapFlags::RemCsum);
             }
             "noencap-remcsum" => {
-                builder = builder.encap_flags(GreEncapFlags::empty());
+                builder = builder.encap_flags(TunnelEncapFlags::empty());
             }
             "fwmark" => {
                 let v = next_val()?;
@@ -1313,7 +1318,7 @@ async fn build_gre6_opts(
                 if ver > 2 {
                     return Err(CliError::from("erspan version must be 0/1/2"));
                 }
-                builder = builder.erspan_ver(ver);
+                builder = builder.erspan_ver(ErSpanVersion::from(ver));
             }
             "erspan_dir" => {
                 let v = next_val()?;
@@ -1387,7 +1392,7 @@ async fn build_gre6_entries_set(
                 let v = next_val()?;
                 use futures_util::TryStreamExt;
                 let mut links =
-                    handle.link().get().match_name(v.to_string()).execute();
+                    handle.link().dump().match_name(v.to_string()).execute();
                 let link = links.try_next().await?.ok_or_else(|| {
                     CliError::from(format!("Device \"{v}\" does not exist"))
                 })?;
@@ -1453,97 +1458,97 @@ async fn build_gre6_entries_set(
                     .map_err(|_| CliError::from(format!("invalid key: {v}")))?;
                 builder = builder
                     .ikey(key)
-                    .iflags(GreIOFlags::Key)
+                    .iflags(GreIoFlags::Key)
                     .okey(key)
-                    .oflags(GreIOFlags::Key);
+                    .oflags(GreIoFlags::Key);
             }
             "ikey" => {
                 let v = next_val()?;
                 let key: u32 = v.parse().map_err(|_| {
                     CliError::from(format!("invalid ikey: {v}"))
                 })?;
-                builder = builder.ikey(key).iflags(GreIOFlags::Key);
+                builder = builder.ikey(key).iflags(GreIoFlags::Key);
             }
             "okey" => {
                 let v = next_val()?;
                 let key: u32 = v.parse().map_err(|_| {
                     CliError::from(format!("invalid okey: {v}"))
                 })?;
-                builder = builder.okey(key).oflags(GreIOFlags::Key);
+                builder = builder.okey(key).oflags(GreIoFlags::Key);
             }
             "nokey" => {
                 builder = builder
                     .ikey(0)
-                    .iflags(GreIOFlags::empty())
+                    .iflags(GreIoFlags::empty())
                     .okey(0)
-                    .oflags(GreIOFlags::empty());
+                    .oflags(GreIoFlags::empty());
             }
             "noikey" => {
-                builder = builder.ikey(0).iflags(GreIOFlags::empty());
+                builder = builder.ikey(0).iflags(GreIoFlags::empty());
             }
             "nookey" => {
-                builder = builder.okey(0).oflags(GreIOFlags::empty());
+                builder = builder.okey(0).oflags(GreIoFlags::empty());
             }
             "seq" => {
                 builder =
-                    builder.iflags(GreIOFlags::Seq).oflags(GreIOFlags::Seq);
+                    builder.iflags(GreIoFlags::Seq).oflags(GreIoFlags::Seq);
             }
             "iseq" => {
-                builder = builder.iflags(GreIOFlags::Seq);
+                builder = builder.iflags(GreIoFlags::Seq);
             }
             "noseq" => {
                 builder = builder
-                    .iflags(GreIOFlags::empty())
-                    .oflags(GreIOFlags::empty());
+                    .iflags(GreIoFlags::empty())
+                    .oflags(GreIoFlags::empty());
             }
             "noiseq" => {
-                builder = builder.iflags(GreIOFlags::empty());
+                builder = builder.iflags(GreIoFlags::empty());
             }
             "oseq" => {
-                builder = builder.oflags(GreIOFlags::Seq);
+                builder = builder.oflags(GreIoFlags::Seq);
             }
             "nooseq" => {
-                builder = builder.oflags(GreIOFlags::empty());
+                builder = builder.oflags(GreIoFlags::empty());
             }
             "csum" => {
                 builder = builder
-                    .iflags(GreIOFlags::Checksum)
-                    .oflags(GreIOFlags::Checksum);
+                    .iflags(GreIoFlags::Checksum)
+                    .oflags(GreIoFlags::Checksum);
             }
             "icsum" => {
-                builder = builder.iflags(GreIOFlags::Checksum);
+                builder = builder.iflags(GreIoFlags::Checksum);
             }
             "nocsum" => {
                 builder = builder
-                    .iflags(GreIOFlags::empty())
-                    .oflags(GreIOFlags::empty());
+                    .iflags(GreIoFlags::empty())
+                    .oflags(GreIoFlags::empty());
             }
             "noicsum" => {
-                builder = builder.iflags(GreIOFlags::empty());
+                builder = builder.iflags(GreIoFlags::empty());
             }
             "ocsum" => {
-                builder = builder.oflags(GreIOFlags::Checksum);
+                builder = builder.oflags(GreIoFlags::Checksum);
             }
             "noocsum" => {
-                builder = builder.oflags(GreIOFlags::empty());
+                builder = builder.oflags(GreIoFlags::empty());
             }
             "external" => {
                 metadata = true;
             }
             "noencap" => {
-                builder = builder.encap_type(GreEncapType::None);
+                builder = builder.encap_type(TunnelEncapType::None);
             }
             "encap" => {
                 let v = next_val()?;
                 match v.as_str() {
                     "fou" => {
-                        builder = builder.encap_type(GreEncapType::Fou);
+                        builder = builder.encap_type(TunnelEncapType::Fou);
                     }
                     "gue" => {
-                        builder = builder.encap_type(GreEncapType::Gue);
+                        builder = builder.encap_type(TunnelEncapType::Gue);
                     }
                     "none" => {
-                        builder = builder.encap_type(GreEncapType::None);
+                        builder = builder.encap_type(TunnelEncapType::None);
                     }
                     _ => {
                         return Err(CliError::from(format!(
@@ -1567,22 +1572,22 @@ async fn build_gre6_entries_set(
                 builder = builder.encap_dport(port);
             }
             "encap-csum" => {
-                builder = builder.encap_flags(GreEncapFlags::Checksum);
+                builder = builder.encap_flags(TunnelEncapFlags::Csum);
             }
             "noencap-csum" => {
-                builder = builder.encap_flags(GreEncapFlags::empty());
+                builder = builder.encap_flags(TunnelEncapFlags::empty());
             }
             "encap-udp6-csum" => {
-                builder = builder.encap_flags(GreEncapFlags::Checksum6);
+                builder = builder.encap_flags(TunnelEncapFlags::Csum6);
             }
             "noencap-udp6-csum" => {
-                builder = builder.encap_flags(GreEncapFlags::empty());
+                builder = builder.encap_flags(TunnelEncapFlags::empty());
             }
             "encap-remcsum" => {
-                builder = builder.encap_flags(GreEncapFlags::RemoteChecksum);
+                builder = builder.encap_flags(TunnelEncapFlags::RemCsum);
             }
             "noencap-remcsum" => {
-                builder = builder.encap_flags(GreEncapFlags::empty());
+                builder = builder.encap_flags(TunnelEncapFlags::empty());
             }
             "fwmark" => {
                 let v = next_val()?;
@@ -1621,7 +1626,7 @@ async fn build_gre6_entries_set(
                 if ver > 2 {
                     return Err(CliError::from("erspan version must be 0/1/2"));
                 }
-                builder = builder.erspan_ver(ver);
+                builder = builder.erspan_ver(ErSpanVersion::from(ver));
             }
             "erspan_dir" => {
                 let v = next_val()?;
@@ -1869,8 +1874,11 @@ impl IfaceErSpan {
     ) -> Result<Vec<LinkInfo>, CliError> {
         let builder =
             LinkMessageBuilder::<LinkGre>::new_with_info_kind(InfoKind::ErSpan);
-        let flags = GreIOFlags::Key | GreIOFlags::Seq;
-        let builder = builder.erspan_ver(1).iflags(flags).oflags(flags);
+        let flags = GreIoFlags::Key | GreIoFlags::Seq;
+        let builder = builder
+            .erspan_ver(ErSpanVersion::V1)
+            .iflags(flags)
+            .oflags(flags);
         let builder = build_gre_entries_set(builder, handle, args).await?;
         Ok(extract_link_info(builder.build()))
     }
@@ -1915,8 +1923,11 @@ impl IfaceIp6ErSpan {
         let builder = LinkMessageBuilder::<LinkGre6>::new_with_info_kind(
             InfoKind::Ip6ErSpan,
         );
-        let flags = GreIOFlags::Key | GreIOFlags::Seq;
-        let builder = builder.erspan_ver(1).iflags(flags).oflags(flags);
+        let flags = GreIoFlags::Key | GreIoFlags::Seq;
+        let builder = builder
+            .erspan_ver(ErSpanVersion::V1)
+            .iflags(flags)
+            .oflags(flags);
         let builder = build_gre6_entries_set(builder, handle, args).await?;
         Ok(extract_link_info(builder.build()))
     }
@@ -1969,8 +1980,8 @@ mod tests {
             tos: None,
             pmtudisc: None,
             collect_metadata: false,
-            iflags: GreIOFlags::empty(),
-            oflags: GreIOFlags::empty(),
+            iflags: GreIoFlags::empty(),
+            oflags: GreIoFlags::empty(),
             ikey: None,
             okey: None,
             fwmark: None,
@@ -2093,7 +2104,7 @@ mod tests {
                 InfoGre::Remote(Ipv4Addr::new(10, 0, 0, 1)),
                 InfoGre::Local(Ipv4Addr::new(192, 168, 1, 1)),
                 InfoGre::Ttl(64),
-                InfoGre::ErSpanVer(1),
+                InfoGre::ErSpanVer(ErSpanVersion::V1),
                 InfoGre::ErSpanIndex(123),
             ];
             let data = CliLinkInfoDataGre::from(nlas.as_slice());
@@ -2105,7 +2116,7 @@ mod tests {
         fn test_parse_erspan_v2() {
             let nlas = vec![
                 InfoGre::Remote(Ipv4Addr::new(10, 0, 0, 1)),
-                InfoGre::ErSpanVer(2),
+                InfoGre::ErSpanVer(ErSpanVersion::V2),
                 InfoGre::ErSpanDir(ErSpanDir::Ingress),
                 InfoGre::ErSpanHwId(0x1a),
             ];
@@ -2135,7 +2146,7 @@ mod tests {
         fn test_parse_ip6erspan_v1() {
             let nlas = vec![
                 InfoGre6::Remote(Ipv6Addr::LOCALHOST),
-                InfoGre6::ErSpanVer(1),
+                InfoGre6::ErSpanVer(ErSpanVersion::V1),
                 InfoGre6::ErSpanIndex(456),
             ];
             let data = CliLinkInfoDataGre::from(nlas.as_slice());
@@ -2148,7 +2159,7 @@ mod tests {
         fn test_parse_ip6erspan_v2() {
             let nlas = vec![
                 InfoGre6::Remote(Ipv6Addr::LOCALHOST),
-                InfoGre6::ErSpanVer(2),
+                InfoGre6::ErSpanVer(ErSpanVersion::V2),
                 InfoGre6::ErSpanDir(ErSpanDir::Egress),
                 InfoGre6::ErSpanHwId(0xff),
             ];

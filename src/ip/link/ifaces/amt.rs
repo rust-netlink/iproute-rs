@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 
-use std::{collections::HashMap, net::IpAddr};
+use std::{
+    collections::HashMap,
+    net::{IpAddr, Ipv4Addr},
+};
 
 use iproute_rs::CliError;
 use rtnetlink::{
@@ -65,13 +68,13 @@ impl From<&[InfoAmt]> for CliLinkInfoDataAmt {
                     relay_port = Some(*p);
                 }
                 InfoAmt::LocalIp(ip) => {
-                    local = Some(*ip);
+                    local = Some(IpAddr::V4(*ip));
                 }
                 InfoAmt::RemoteIp(ip) => {
-                    remote = Some(*ip);
+                    remote = Some(IpAddr::V4(*ip));
                 }
                 InfoAmt::DiscoveryIp(ip) => {
-                    discovery = Some(*ip);
+                    discovery = Some(IpAddr::V4(*ip));
                 }
                 InfoAmt::Link(idx) => {
                     link = Some(*idx);
@@ -176,7 +179,7 @@ fn apply_amt_args<'a>(
                 let Some(v) = iter.next() else {
                     return Err(CliError::from("amt: local requires a value"));
                 };
-                let ip: IpAddr = v.parse().map_err(|_| {
+                let ip: Ipv4Addr = v.parse().map_err(|_| {
                     CliError::from(format!("amt: invalid local IP \"{v}\""))
                 })?;
                 builder = builder.local_ip(ip);
@@ -185,7 +188,7 @@ fn apply_amt_args<'a>(
                 let Some(v) = iter.next() else {
                     return Err(CliError::from("amt: remote requires a value"));
                 };
-                let ip: IpAddr = v.parse().map_err(|_| {
+                let ip: Ipv4Addr = v.parse().map_err(|_| {
                     CliError::from(format!("amt: invalid remote IP \"{v}\""))
                 })?;
                 builder = builder.remote_ip(ip);
@@ -196,7 +199,7 @@ fn apply_amt_args<'a>(
                         "amt: discovery requires a value",
                     ));
                 };
-                let ip: IpAddr = v.parse().map_err(|_| {
+                let ip: Ipv4Addr = v.parse().map_err(|_| {
                     CliError::from(format!("amt: invalid discovery IP \"{v}\""))
                 })?;
                 builder = builder.discovery_ip(ip);
@@ -320,7 +323,7 @@ async fn resolve_ifindex_by_name(
     name: &str,
 ) -> Result<u32, CliError> {
     use futures_util::TryStreamExt;
-    let mut links = handle.link().get().match_name(name.to_string()).execute();
+    let mut links = handle.link().dump().match_name(name.to_string()).execute();
     let link = links.try_next().await?.ok_or_else(|| {
         CliError::from(format!("Device \"{name}\" does not exist"))
     })?;
@@ -390,8 +393,8 @@ mod tests {
         assert!(infos.contains(&LinkInfo::Kind(InfoKind::Amt)));
         assert!(infos.contains(&LinkInfo::Data(InfoData::Amt(vec![
             InfoAmt::Mode(AmtMode::Gateway),
-            InfoAmt::LocalIp(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1))),
-            InfoAmt::DiscoveryIp(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 2))),
+            InfoAmt::LocalIp(Ipv4Addr::new(10, 0, 0, 1)),
+            InfoAmt::DiscoveryIp(Ipv4Addr::new(10, 0, 0, 2)),
             InfoAmt::MaxTunnels(8),
         ]))));
     }
@@ -432,8 +435,8 @@ mod tests {
             InfoAmt::Mode(AmtMode::Relay),
             InfoAmt::RelayPort(1234),
             InfoAmt::GatewayPort(5678),
-            InfoAmt::LocalIp(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1))),
-            InfoAmt::DiscoveryIp(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 2))),
+            InfoAmt::LocalIp(Ipv4Addr::new(10, 0, 0, 1)),
+            InfoAmt::DiscoveryIp(Ipv4Addr::new(10, 0, 0, 2)),
             InfoAmt::MaxTunnels(16),
         ];
         let data = CliLinkInfoDataAmt::from(infos.as_slice());

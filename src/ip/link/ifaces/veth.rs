@@ -14,14 +14,16 @@ pub(crate) struct CliLinkInfoDataVeth {
     peer: String,
 }
 
-impl From<&InfoVeth> for CliLinkInfoDataVeth {
-    fn from(info: &InfoVeth) -> Self {
+impl From<&[InfoVeth]> for CliLinkInfoDataVeth {
+    fn from(info: &[InfoVeth]) -> Self {
         let mut peer = String::new();
-        if let InfoVeth::Peer(msg) = info {
-            for attr in &msg.attributes {
-                if let LinkAttribute::IfName(name) = attr {
-                    peer = name.clone();
-                    break;
+        for entry in info {
+            if let InfoVeth::Peer(msg) = entry {
+                for attr in &msg.attributes {
+                    if let LinkAttribute::IfName(name) = attr {
+                        peer = name.clone();
+                        break;
+                    }
                 }
             }
         }

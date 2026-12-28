@@ -5,12 +5,12 @@ use std::os::unix::io::AsRawFd;
 use futures_util::TryStreamExt;
 use iproute_rs::{CliError, parse_mac_str};
 use rtnetlink::packet_route::link::{
-    AfSpecInet, AfSpecInet6, AfSpecUnspec, In6AddrGenMode, InetDevConf,
+    AfSpecInet, AfSpecInet6, AfSpecUnspec, In6AddrGenMode, InetDevConfRequest,
     InfoKind, LinkAttribute, LinkFlags, LinkHeader, LinkInfo, LinkMessage,
     LinkMode, LinkProtocolDownReason, LinkVfInfo, State, VfInfo, VfInfoGuid,
     VfInfoLinkState, VfInfoMac, VfInfoRate, VfInfoRssQueryEn, VfInfoSpoofCheck,
-    VfInfoTrust, VfInfoTxRate, VfInfoVlan, VfLinkState, VfVlan, VfVlanInfo,
-    VlanProtocol,
+    VfInfoTrust, VfInfoTxRate, VfInfoVlan, VfLinkState, VfSetting, VfVlan,
+    VfVlanInfo, VlanProtocol,
 };
 
 use super::{
@@ -142,9 +142,9 @@ async fn handle_link_set_replace(
     }
     if let Some(v) = conf.arp {
         if !v {
-            header.flags |= LinkFlags::Noarp;
+            header.flags |= LinkFlags::NoArp;
         }
-        header.change_mask |= LinkFlags::Noarp;
+        header.change_mask |= LinkFlags::NoArp;
     }
     if let Some(v) = conf.multicast {
         if v {
@@ -154,9 +154,9 @@ async fn handle_link_set_replace(
     }
     if let Some(v) = conf.allmulticast {
         if v {
-            header.flags |= LinkFlags::Allmulti;
+            header.flags |= LinkFlags::AllMulti;
         }
-        header.change_mask |= LinkFlags::Allmulti;
+        header.change_mask |= LinkFlags::AllMulti;
     }
     if let Some(v) = conf.promisc {
         if v {
@@ -172,11 +172,11 @@ async fn handle_link_set_replace(
     }
     if let Some(v) = conf.notrailers {
         if v {
-            header.flags.remove(LinkFlags::Notrailers);
+            header.flags.remove(LinkFlags::NoTrailers);
         } else {
-            header.flags |= LinkFlags::Notrailers;
+            header.flags |= LinkFlags::NoTrailers;
         }
-        header.change_mask |= LinkFlags::Notrailers;
+        header.change_mask |= LinkFlags::NoTrailers;
     }
     if let Some(master) = conf.master {
         let ctrl_index = get_ifindex_by_name(&handle, &master).await?;
@@ -234,7 +234,7 @@ async fn handle_link_set_replace(
     }
     if let Some(ref name) = conf.link_netns {
         let nsid = handle
-            .link()
+            .netns()
             .get_netns_id(name.clone())
             .execute()
             .await
@@ -246,6 +246,11 @@ async fn handle_link_set_replace(
                     "Cannot find network namespace \"{name}\""
                 ))
             })?;
+        let nsid = i32::try_from(nsid).map_err(|_| {
+            CliError::from(format!(
+                "Network namespace ID {nsid} is out of range"
+            ))
+        })?;
         attrs.push(LinkAttribute::LinkNetNsId(nsid));
     }
     if let Some(v) = conf.addrgenmode {
@@ -265,7 +270,9 @@ async fn handle_link_set_replace(
         for vf in &conf.vf_configs {
             let mut infos: Vec<VfInfo> = Vec::new();
             if let Some(mac) = vf.mac {
-                infos.push(VfInfo::Mac(VfInfoMac::new(vf.vf_num, &mac[..])));
+                let mac = VfInfoMac::new(vf.vf_num, &mac[..])
+                    .map_err(|e| CliError::from(format!("{e}")))?;
+                infos.push(VfInfo::Mac(mac));
             }
             if let Some(vlan) = vf.vlan {
                 infos.push(VfInfo::Vlan(vlan));
@@ -283,16 +290,33 @@ async fn handle_link_set_replace(
             }
             if let Some(enabled) = vf.spoofchk {
                 infos.push(VfInfo::SpoofCheck(VfInfoSpoofCheck::new(
-                    vf.vf_num, enabled,
+                    vf.vf_num,
+                    if enabled {
+                        VfSetting::Enabled
+                    } else {
+                        VfSetting::Disabled
+                    },
                 )));
             }
             if let Some(enabled) = vf.query_rss {
                 infos.push(VfInfo::RssQueryEn(VfInfoRssQueryEn::new(
-                    vf.vf_num, enabled,
+                    vf.vf_num,
+                    if enabled {
+                        VfSetting::Enabled
+                    } else {
+                        VfSetting::Disabled
+                    },
                 )));
             }
             if let Some(enabled) = vf.trust {
-                infos.push(VfInfo::Trust(VfInfoTrust::new(vf.vf_num, enabled)));
+                infos.push(VfInfo::Trust(VfInfoTrust::new(
+                    vf.vf_num,
+                    if enabled {
+                        VfSetting::Enabled
+                    } else {
+                        VfSetting::Disabled
+                    },
+                )));
             }
             if let Some(state) = vf.link_state {
                 infos.push(VfInfo::LinkState(VfInfoLinkState::new(
@@ -324,87 +348,115 @@ async fn handle_link_set_replace(
     }
 
     if !conf.inet.is_empty() {
-        let mut devconf = InetDevConf::default();
+        let mut devconf: Vec<InetDevConfRequest> = Vec::new();
         for (key, val) in &conf.inet {
             let on = val == "on";
+            let on_val = u32::from(on);
             match key.as_str() {
-                "forwarding" => devconf.forwarding = if on { 1 } else { 0 },
-                "mc_forwarding" => {
-                    devconf.mc_forwarding = if on { 1 } else { 0 }
+                "forwarding" => {
+                    devconf.push(InetDevConfRequest::Forwarding(on_val))
                 }
-                "proxy_arp" => devconf.proxy_arp = if on { 1 } else { 0 },
+                "mc_forwarding" => {
+                    // Read-only field; the kernel rejects it in requests.
+                }
+                "proxy_arp" => {
+                    devconf.push(InetDevConfRequest::ProxyArp(on_val))
+                }
                 "accept_redirects" => {
-                    devconf.accept_redirects = if on { 1 } else { 0 }
+                    devconf.push(InetDevConfRequest::AcceptRedirects(on_val))
                 }
                 "secure_redirects" => {
-                    devconf.secure_redirects = if on { 1 } else { 0 }
+                    devconf.push(InetDevConfRequest::SecureRedirects(on_val))
                 }
                 "send_redirects" => {
-                    devconf.send_redirects = if on { 1 } else { 0 }
+                    devconf.push(InetDevConfRequest::SendRedirects(on_val))
                 }
-                "shared_media" => devconf.shared_media = if on { 1 } else { 0 },
-                "rp_filter" => {
-                    devconf.rp_filter = val.parse::<i32>().unwrap_or(0)
+                "shared_media" => {
+                    devconf.push(InetDevConfRequest::SharedMedia(on_val))
                 }
+                "rp_filter" => devconf.push(InetDevConfRequest::RpFilter(
+                    val.parse::<u32>().unwrap_or(0),
+                )),
                 "accept_source_route" => {
-                    devconf.accept_source_route = if on { 1 } else { 0 }
+                    devconf.push(InetDevConfRequest::AcceptSourceRoute(on_val))
                 }
-                "bootp_relay" => devconf.bootp_relay = if on { 1 } else { 0 },
-                "log_martians" => devconf.log_martians = if on { 1 } else { 0 },
-                "tag" => devconf.tag = val.parse::<i32>().unwrap_or(0),
-                "arp_filter" => devconf.arpfilter = if on { 1 } else { 0 },
-                "medium_id" => {
-                    devconf.medium_id = val.parse::<i32>().unwrap_or(0)
+                "bootp_relay" => {
+                    devconf.push(InetDevConfRequest::BootpRelay(on_val))
                 }
-                "disable_xfrm" => devconf.noxfrm = if on { 1 } else { 0 },
-                "disable_policy" => devconf.nopolicy = if on { 1 } else { 0 },
+                "log_martians" => {
+                    devconf.push(InetDevConfRequest::LogMartians(on_val))
+                }
+                "tag" => devconf.push(InetDevConfRequest::Tag(
+                    val.parse::<u32>().unwrap_or(0),
+                )),
+                "arp_filter" => {
+                    devconf.push(InetDevConfRequest::Arpfilter(on_val))
+                }
+                "medium_id" => devconf.push(InetDevConfRequest::MediumId(
+                    val.parse::<i32>().unwrap_or(0),
+                )),
+                "disable_xfrm" => {
+                    devconf.push(InetDevConfRequest::Noxfrm(on_val))
+                }
+                "disable_policy" => {
+                    devconf.push(InetDevConfRequest::Nopolicy(on_val))
+                }
                 "force_igmp_version" => {
-                    devconf.force_igmp_version = val.parse::<i32>().unwrap_or(0)
+                    devconf.push(InetDevConfRequest::ForceIgmpVersion(
+                        val.parse::<u32>().unwrap_or(0),
+                    ))
                 }
                 "arp_announce" => {
-                    devconf.arp_announce = val.parse::<i32>().unwrap_or(0)
+                    devconf.push(InetDevConfRequest::ArpAnnounce(
+                        val.parse::<u32>().unwrap_or(0),
+                    ))
                 }
-                "arp_ignore" => {
-                    devconf.arp_ignore = val.parse::<i32>().unwrap_or(0)
-                }
+                "arp_ignore" => devconf.push(InetDevConfRequest::ArpIgnore(
+                    val.parse::<u32>().unwrap_or(0),
+                )),
                 "promote_secondaries" => {
-                    devconf.promote_secondaries = if on { 1 } else { 0 }
+                    devconf.push(InetDevConfRequest::PromoteSecondaries(on_val))
                 }
-                "arp_accept" => {
-                    devconf.arp_accept = val.parse::<i32>().unwrap_or(0)
+                "arp_accept" => devconf.push(InetDevConfRequest::ArpAccept(
+                    val.parse::<u32>().unwrap_or(0),
+                )),
+                "arp_notify" => {
+                    devconf.push(InetDevConfRequest::ArpNotify(on_val))
                 }
-                "arp_notify" => devconf.arp_notify = if on { 1 } else { 0 },
-                "accept_local" => devconf.accept_local = if on { 1 } else { 0 },
-                "src_vmark" => devconf.src_vmark = if on { 1 } else { 0 },
+                "accept_local" => {
+                    devconf.push(InetDevConfRequest::AcceptLocal(on_val))
+                }
+                "src_vmark" => {
+                    devconf.push(InetDevConfRequest::SrcVmark(on_val))
+                }
                 "proxy_arp_pvlan" => {
-                    devconf.proxy_arp_pvlan = if on { 1 } else { 0 }
+                    devconf.push(InetDevConfRequest::ProxyArpPvlan(on_val))
                 }
                 "route_localnet" => {
-                    devconf.route_localnet = if on { 1 } else { 0 }
+                    devconf.push(InetDevConfRequest::RouteLocalnet(on_val))
                 }
-                "igmpv2_unsolicited_report_interval" => {
-                    devconf.igmpv2_unsolicited_report_interval =
-                        val.parse::<i32>().unwrap_or(0)
-                }
-                "igmpv3_unsolicited_report_interval" => {
-                    devconf.igmpv3_unsolicited_report_interval =
-                        val.parse::<i32>().unwrap_or(0)
-                }
-                "ignore_routes_with_linkdown" => {
-                    devconf.ignore_routes_with_linkdown = if on { 1 } else { 0 }
-                }
-                "drop_unicast_in_l2_multicast" => {
-                    devconf.drop_unicast_in_l2_multicast =
-                        if on { 1 } else { 0 }
-                }
+                "igmpv2_unsolicited_report_interval" => devconf.push(
+                    InetDevConfRequest::Igmpv2UnsolicitedReportInterval(
+                        val.parse::<u32>().unwrap_or(0),
+                    ),
+                ),
+                "igmpv3_unsolicited_report_interval" => devconf.push(
+                    InetDevConfRequest::Igmpv3UnsolicitedReportInterval(
+                        val.parse::<u32>().unwrap_or(0),
+                    ),
+                ),
+                "ignore_routes_with_linkdown" => devconf
+                    .push(InetDevConfRequest::IgnoreRoutesWithLinkdown(on_val)),
+                "drop_unicast_in_l2_multicast" => devconf
+                    .push(InetDevConfRequest::DropUnicastInL2Multicast(on_val)),
                 "drop_gratuitous_arp" => {
-                    devconf.drop_gratuitous_arp = if on { 1 } else { 0 }
+                    devconf.push(InetDevConfRequest::DropGratuitousArp(on_val))
                 }
                 "bc_forwarding" => {
-                    devconf.bc_forwarding = if on { 1 } else { 0 }
+                    devconf.push(InetDevConfRequest::BcForwarding(on_val))
                 }
                 "arp_evict_nocarrier" => {
-                    devconf.arp_evict_nocarrier = if on { 1 } else { 0 }
+                    devconf.push(InetDevConfRequest::ArpEvictNocarrier(on_val))
                 }
                 _ => {}
             }
@@ -423,7 +475,17 @@ async fn handle_link_set_replace(
     message.header = header;
     message.attributes = attrs;
     if is_replace {
-        handle.link().add(message).replace().execute().await?;
+        handle
+            .link()
+            .add(message)
+            .set_flags(
+                rtnetlink::packet_core::NLM_F_REQUEST
+                    | rtnetlink::packet_core::NLM_F_ACK
+                    | rtnetlink::packet_core::NLM_F_CREATE
+                    | rtnetlink::packet_core::NLM_F_REPLACE,
+            )
+            .execute()
+            .await?;
     } else {
         handle.link().change(message).execute().await?;
     }
@@ -435,7 +497,7 @@ pub(crate) async fn get_ifindex_by_name(
     handle: &rtnetlink::Handle,
     name: &str,
 ) -> Result<u32, CliError> {
-    let mut links = handle.link().get().match_name(name.to_string()).execute();
+    let mut links = handle.link().dump().match_name(name.to_string()).execute();
     let link = links.try_next().await?.ok_or_else(|| {
         CliError::from(format!("Device \"{name}\" does not exist"))
     })?;
@@ -1275,7 +1337,7 @@ async fn build_type_link_info(
             clean_extracted(&mut infos, kind);
             Ok(infos)
         }
-        InfoKind::MacSec => {
+        InfoKind::Macsec => {
             let mut infos = IfaceMacSec::build_entries(args)?;
             clean_extracted(&mut infos, kind);
             Ok(infos)

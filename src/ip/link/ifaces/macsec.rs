@@ -4,8 +4,8 @@ use iproute_rs::CliError;
 use rtnetlink::{
     LinkMacSec, LinkMessageBuilder,
     packet_route::link::{
-        InfoKind, InfoMacSec, LinkInfo, MacSecCipherId, MacSecOffload,
-        MacSecValidate,
+        InfoKind, InfoMacsec, LinkInfo, MacsecCipherId, MacsecOffload,
+        MacsecValidate,
     },
 };
 use serde::Serialize;
@@ -47,38 +47,42 @@ fn is_false(v: &bool) -> bool {
     !*v
 }
 
-fn cipher_id_to_name(cs: &MacSecCipherId) -> &'static str {
+// Legacy cipher suite ID reported by the kernel for the default cipher.
+const MACSEC_DEFAULT_CIPHER_ID: u64 = 0x0080_0200_0100_0001;
+
+fn cipher_id_to_name(cs: &MacsecCipherId) -> &'static str {
     match cs {
-        #[allow(deprecated)]
-        MacSecCipherId::DefaultGcmAes128 => "GCM-AES-128",
-        MacSecCipherId::GcmAes128 => "GCM-AES-128",
-        MacSecCipherId::GcmAes256 => "GCM-AES-256",
-        MacSecCipherId::GcmAesXpn128 => "GCM-AES-XPN-128",
-        MacSecCipherId::GcmAesXpn256 => "GCM-AES-XPN-256",
+        MacsecCipherId::GcmAes128 => "GCM-AES-128",
+        MacsecCipherId::GcmAes256 => "GCM-AES-256",
+        MacsecCipherId::GcmAesXpn128 => "GCM-AES-XPN-128",
+        MacsecCipherId::GcmAesXpn256 => "GCM-AES-XPN-256",
+        MacsecCipherId::Other(v) if *v == MACSEC_DEFAULT_CIPHER_ID => {
+            "GCM-AES-128"
+        }
         _ => "(unknown)",
     }
 }
 
-fn validate_to_str(v: &MacSecValidate) -> &'static str {
+fn validate_to_str(v: &MacsecValidate) -> &'static str {
     match v {
-        MacSecValidate::Disabled => "disabled",
-        MacSecValidate::Check => "check",
-        MacSecValidate::Strict => "strict",
+        MacsecValidate::Disabled => "disabled",
+        MacsecValidate::Check => "check",
+        MacsecValidate::Strict => "strict",
         _ => "(unknown)",
     }
 }
 
-fn offload_to_str(v: &MacSecOffload) -> &'static str {
+fn offload_to_str(v: &MacsecOffload) -> &'static str {
     match v {
-        MacSecOffload::Off => "off",
-        MacSecOffload::Phy => "phy",
-        MacSecOffload::Mac => "mac",
+        MacsecOffload::Off => "off",
+        MacsecOffload::Phy => "phy",
+        MacsecOffload::Mac => "mac",
         _ => "(unknown)",
     }
 }
 
-impl From<&[InfoMacSec]> for CliLinkInfoDataMacSec {
-    fn from(info: &[InfoMacSec]) -> Self {
+impl From<&[InfoMacsec]> for CliLinkInfoDataMacSec {
+    fn from(info: &[InfoMacsec]) -> Self {
         let mut sci = None;
         let mut protect = false;
         let mut cipher_suite = String::new();
@@ -95,26 +99,26 @@ impl From<&[InfoMacSec]> for CliLinkInfoDataMacSec {
 
         for nla in info {
             match nla {
-                InfoMacSec::Sci(v) => {
-                    sci = Some(format!("{:016x}", v.to_be()));
+                InfoMacsec::Sci(v) => {
+                    sci = Some(format!("{:016x}", u64::from(*v)));
                 }
-                InfoMacSec::Port(_) => {}
-                InfoMacSec::IcvLen(v) => icv_len = Some(*v),
-                InfoMacSec::CipherSuite(v) => {
+                InfoMacsec::Port(_) => {}
+                InfoMacsec::IcvLen(v) => icv_len = Some(*v),
+                InfoMacsec::CipherSuite(v) => {
                     cipher_suite = cipher_id_to_name(v).to_string();
                 }
-                InfoMacSec::Window(v) => window = Some(*v),
-                InfoMacSec::EncodingSa(v) => encoding_sa = Some(*v),
-                InfoMacSec::Encrypt(v) => encrypt = *v,
-                InfoMacSec::Protect(v) => protect = *v,
-                InfoMacSec::IncSci(v) => send_sci = *v,
-                InfoMacSec::Es(v) => es = *v,
-                InfoMacSec::Scb(v) => scb = *v,
-                InfoMacSec::ReplayProtect(v) => replay = *v,
-                InfoMacSec::Validation(v) => {
+                InfoMacsec::Window(v) => window = Some(*v),
+                InfoMacsec::EncodingSa(v) => encoding_sa = Some(*v),
+                InfoMacsec::Encrypt(v) => encrypt = *v,
+                InfoMacsec::Protect(v) => protect = *v,
+                InfoMacsec::IncSci(v) => send_sci = *v,
+                InfoMacsec::Es(v) => es = *v,
+                InfoMacsec::Scb(v) => scb = *v,
+                InfoMacsec::ReplayProtect(v) => replay = *v,
+                InfoMacsec::Validation(v) => {
                     validation = validate_to_str(v).to_string();
                 }
-                InfoMacSec::Offload(v) => {
+                InfoMacsec::Offload(v) => {
                     offload = offload_to_str(v).to_string();
                 }
                 _ => {}
@@ -198,7 +202,8 @@ fn parse_macsec_args<'a>(
                     .map_err(|_| {
                     CliError::from(format!("Invalid MACSEC sci: {v}"))
                 })?;
-                builder = builder.sci(val.to_be());
+                builder = builder
+                    .sci(rtnetlink::packet_route::link::MacsecSci::from(val));
             }
             "port" => {
                 let Some(v) = iter.next() else {
@@ -217,17 +222,15 @@ fn parse_macsec_args<'a>(
                 };
                 let val = match v {
                     "default" => {
-                        #[allow(deprecated)]
-                        let v = MacSecCipherId::DefaultGcmAes128;
-                        v
+                        MacsecCipherId::Other(MACSEC_DEFAULT_CIPHER_ID)
                     }
-                    "gcm-aes-128" | "GCM-AES-128" => MacSecCipherId::GcmAes128,
-                    "gcm-aes-256" | "GCM-AES-256" => MacSecCipherId::GcmAes256,
+                    "gcm-aes-128" | "GCM-AES-128" => MacsecCipherId::GcmAes128,
+                    "gcm-aes-256" | "GCM-AES-256" => MacsecCipherId::GcmAes256,
                     "gcm-aes-xpn-128" | "GCM-AES-XPN-128" => {
-                        MacSecCipherId::GcmAesXpn128
+                        MacsecCipherId::GcmAesXpn128
                     }
                     "gcm-aes-xpn-256" | "GCM-AES-XPN-256" => {
-                        MacSecCipherId::GcmAesXpn256
+                        MacsecCipherId::GcmAesXpn256
                     }
                     _ => {
                         return Err(CliError::from(format!(
@@ -310,9 +313,9 @@ fn parse_macsec_args<'a>(
                     ));
                 };
                 let val = match v {
-                    "disabled" => MacSecValidate::Disabled,
-                    "check" => MacSecValidate::Check,
-                    "strict" => MacSecValidate::Strict,
+                    "disabled" => MacsecValidate::Disabled,
+                    "check" => MacsecValidate::Check,
+                    "strict" => MacsecValidate::Strict,
                     _ => {
                         return Err(CliError::from(format!(
                             "Unknown MACSEC validate: {v}, supported: \
@@ -345,9 +348,9 @@ fn parse_macsec_args<'a>(
                     ));
                 };
                 let val = match v {
-                    "off" => MacSecOffload::Off,
-                    "phy" => MacSecOffload::Phy,
-                    "mac" => MacSecOffload::Mac,
+                    "off" => MacsecOffload::Off,
+                    "phy" => MacsecOffload::Phy,
+                    "mac" => MacsecOffload::Mac,
                     _ => {
                         return Err(CliError::from(format!(
                             "Unknown MACSEC offload: {v}, supported: off, \
@@ -425,7 +428,7 @@ impl IfaceMacSec {
         args: &[String],
     ) -> Result<Vec<LinkInfo>, CliError> {
         let builder = LinkMessageBuilder::<LinkMacSec>::new_with_info_kind(
-            InfoKind::MacSec,
+            InfoKind::Macsec,
         );
         let mut iter = args.iter().map(|s| s.as_str());
         let builder = parse_macsec_args(builder, &mut iter)?;

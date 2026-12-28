@@ -101,17 +101,19 @@ impl From<&[InfoIpTunnel]> for CliLinkInfoDataIpIp {
         for nla in info {
             match nla {
                 InfoIpTunnel::Link(v) => link = Some(*v),
-                InfoIpTunnel::Remote(v) => remote = Some(*v),
-                InfoIpTunnel::Local(v) => local = Some(*v),
+                InfoIpTunnel::Remote(v) => remote = Some(IpAddr::V4(*v)),
+                InfoIpTunnel::Remote6(v) => remote = Some(IpAddr::V6(*v)),
+                InfoIpTunnel::Local(v) => local = Some(IpAddr::V4(*v)),
+                InfoIpTunnel::Local6(v) => local = Some(IpAddr::V6(*v)),
                 InfoIpTunnel::Ttl(v) => ttl = Some(*v),
                 InfoIpTunnel::Tos(v) => tos = Some(*v),
                 InfoIpTunnel::Protocol(v) => proto = Some(*v),
-                InfoIpTunnel::PMtuDisc(v) => pmtudisc = Some(*v),
+                InfoIpTunnel::PmtuDisc(v) => pmtudisc = Some(*v),
                 InfoIpTunnel::FwMark(v) => fwmark = Some(*v),
                 InfoIpTunnel::EncapType(v) => encap_type = Some(*v),
                 InfoIpTunnel::EncapFlags(v) => encap_flags = Some(*v),
-                InfoIpTunnel::EncapSPort(v) => encap_sport = Some(*v),
-                InfoIpTunnel::EncapDPort(v) => encap_dport = Some(*v),
+                InfoIpTunnel::EncapSrcPort(v) => encap_sport = Some(*v),
+                InfoIpTunnel::EncapDstPort(v) => encap_dport = Some(*v),
                 InfoIpTunnel::CollectMetadata => collect_metadata = true,
                 InfoIpTunnel::EncapLimit(v) => encap_limit = Some(*v),
                 InfoIpTunnel::FlowInfo(v) => flow_info = Some(*v),
@@ -193,7 +195,7 @@ impl std::fmt::Display for CliLinkInfoDataIpIp {
                     }
                 }
                 _ => {
-                    let v: u8 = proto.into();
+                    let v = u8::try_from(proto).unwrap_or(0);
                     if v == 137 {
                         emit!("mplsip");
                     } else if v == 0 {
@@ -251,7 +253,7 @@ impl std::fmt::Display for CliLinkInfoDataIpIp {
                 );
             }
 
-            if flags.contains(Ip6TunnelFlags::UseOrigFlowlabel) {
+            if flags.contains(Ip6TunnelFlags::UseOrigFlowLabel) {
                 emit!("flowlabel inherit");
             } else {
                 emit!(
@@ -344,17 +346,17 @@ impl std::fmt::Display for CliLinkInfoDataIpIp {
                 emit!("dport {v}");
             }
             if let Some(flags) = self.encap_flags {
-                if flags.contains(TunnelEncapFlags::CSum) {
+                if flags.contains(TunnelEncapFlags::Csum) {
                     emit!("encap-csum");
                 } else {
                     emit!("noencap-csum");
                 }
-                if flags.contains(TunnelEncapFlags::CSum6) {
+                if flags.contains(TunnelEncapFlags::Csum6) {
                     emit!("encap-udp6-csum");
                 } else {
                     emit!("noencap-udp6-csum");
                 }
-                if flags.contains(TunnelEncapFlags::RemCSum) {
+                if flags.contains(TunnelEncapFlags::RemCsum) {
                     emit!("encap-remcsum");
                 } else {
                     emit!("noencap-remcsum");
@@ -494,7 +496,7 @@ async fn parse_sit_args_impl<'a>(
                 builder = builder.encap_dport(port);
             }
             "encap-csum" => {
-                let flags = TunnelEncapFlags::CSum;
+                let flags = TunnelEncapFlags::Csum;
                 builder = builder.encap_flags(flags);
             }
             "noencap-csum" => {
@@ -502,7 +504,7 @@ async fn parse_sit_args_impl<'a>(
                 builder = builder.encap_flags(flags);
             }
             "encap-udp6-csum" => {
-                let flags = TunnelEncapFlags::CSum6;
+                let flags = TunnelEncapFlags::Csum6;
                 builder = builder.encap_flags(flags);
             }
             "noencap-udp6-csum" => {
@@ -510,7 +512,7 @@ async fn parse_sit_args_impl<'a>(
                 builder = builder.encap_flags(flags);
             }
             "encap-remcsum" => {
-                let flags = TunnelEncapFlags::RemCSum;
+                let flags = TunnelEncapFlags::RemCsum;
                 builder = builder.encap_flags(flags);
             }
             "noencap-remcsum" => {
@@ -683,7 +685,7 @@ async fn parse_iptun4_common<'a>(
                 builder = builder.encap_dport(port);
             }
             "encap-csum" => {
-                let flags = TunnelEncapFlags::CSum;
+                let flags = TunnelEncapFlags::Csum;
                 builder = builder.encap_flags(flags);
             }
             "noencap-csum" => {
@@ -691,7 +693,7 @@ async fn parse_iptun4_common<'a>(
                 builder = builder.encap_flags(flags);
             }
             "encap-udp6-csum" => {
-                let flags = TunnelEncapFlags::CSum6;
+                let flags = TunnelEncapFlags::Csum6;
                 builder = builder.encap_flags(flags);
             }
             "noencap-udp6-csum" => {
@@ -699,7 +701,7 @@ async fn parse_iptun4_common<'a>(
                 builder = builder.encap_flags(flags);
             }
             "encap-remcsum" => {
-                let flags = TunnelEncapFlags::RemCSum;
+                let flags = TunnelEncapFlags::RemCsum;
                 builder = builder.encap_flags(flags);
             }
             "noencap-remcsum" => {
@@ -738,7 +740,7 @@ async fn get_ifindex(
     handle: &rtnetlink::Handle,
     name: &str,
 ) -> Result<u32, CliError> {
-    let mut links = handle.link().get().match_name(name.to_string()).execute();
+    let mut links = handle.link().dump().match_name(name.to_string()).execute();
     use futures_util::TryStreamExt;
     let link = links.try_next().await?.ok_or_else(|| {
         CliError::from(format!("Device \"{name}\" does not exist"))
@@ -957,7 +959,7 @@ impl LinkBaseConf {
                     builder = builder.encap_dport(port);
                 }
                 "encap-csum" => {
-                    let flags = TunnelEncapFlags::CSum;
+                    let flags = TunnelEncapFlags::Csum;
                     builder = builder.encap_flags(flags);
                 }
                 "noencap-csum" => {
@@ -965,7 +967,7 @@ impl LinkBaseConf {
                     builder = builder.encap_flags(flags);
                 }
                 "encap-udp6-csum" => {
-                    let flags = TunnelEncapFlags::CSum6;
+                    let flags = TunnelEncapFlags::Csum6;
                     builder = builder.encap_flags(flags);
                 }
                 "noencap-udp6-csum" => {
@@ -973,7 +975,7 @@ impl LinkBaseConf {
                     builder = builder.encap_flags(flags);
                 }
                 "encap-remcsum" => {
-                    let flags = TunnelEncapFlags::RemCSum;
+                    let flags = TunnelEncapFlags::RemCsum;
                     builder = builder.encap_flags(flags);
                 }
                 "noencap-remcsum" => {
@@ -1122,8 +1124,11 @@ impl IfaceIp6Tnl {
                 }
                 "dev" => {
                     let v = next_val()?;
-                    let mut links =
-                        handle.link().get().match_name(v.to_string()).execute();
+                    let mut links = handle
+                        .link()
+                        .dump()
+                        .match_name(v.to_string())
+                        .execute();
                     let link = links.try_next().await?.ok_or_else(|| {
                         CliError::from(format!("Device \"{v}\" does not exist"))
                     })?;
@@ -1279,7 +1284,7 @@ impl IfaceIp6Tnl {
                     builder = builder.encap_dport(port);
                 }
                 "encap-csum" => {
-                    let flags = TunnelEncapFlags::CSum;
+                    let flags = TunnelEncapFlags::Csum;
                     builder = builder.encap_flags(flags);
                 }
                 "noencap-csum" => {
@@ -1287,7 +1292,7 @@ impl IfaceIp6Tnl {
                     builder = builder.encap_flags(flags);
                 }
                 "encap-udp6-csum" => {
-                    let flags = TunnelEncapFlags::CSum6;
+                    let flags = TunnelEncapFlags::Csum6;
                     builder = builder.encap_flags(flags);
                 }
                 "noencap-udp6-csum" => {
@@ -1295,7 +1300,7 @@ impl IfaceIp6Tnl {
                     builder = builder.encap_flags(flags);
                 }
                 "encap-remcsum" => {
-                    let flags = TunnelEncapFlags::RemCSum;
+                    let flags = TunnelEncapFlags::RemCsum;
                     builder = builder.encap_flags(flags);
                 }
                 "noencap-remcsum" => {

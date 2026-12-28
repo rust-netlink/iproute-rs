@@ -122,7 +122,7 @@ impl LinkAddCommand {
             InfoKind::MacVtap => {
                 base_conf.apply(base_conf.apply_macvtap(&handle).await?)?
             }
-            InfoKind::MacSec => {
+            InfoKind::Macsec => {
                 base_conf.apply(base_conf.apply_macsec(&handle).await?)?
             }
             InfoKind::Geneve => {
@@ -224,30 +224,24 @@ impl LinkBaseConf {
             builder = builder.mtu(v);
         }
         if let Some(v) = self.index {
-            builder =
-                builder.append_extra_attribute(LinkAttribute::NewIfIndex(v));
+            builder = builder.append_attribute(LinkAttribute::NewIfIndex(v));
         }
         if let Some(v) = self.numtxqueues {
-            builder =
-                builder.append_extra_attribute(LinkAttribute::NumTxQueues(v));
+            builder = builder.append_attribute(LinkAttribute::NumTxQueues(v));
         }
         if let Some(v) = self.numrxqueues {
-            builder =
-                builder.append_extra_attribute(LinkAttribute::NumRxQueues(v));
+            builder = builder.append_attribute(LinkAttribute::NumRxQueues(v));
         }
         if let Some(v) = self.netns_pid {
-            builder =
-                builder.append_extra_attribute(LinkAttribute::NetNsPid(v));
+            builder = builder.append_attribute(LinkAttribute::NetNsPid(v));
         }
         if let Some(ref file) = self.netns_file {
-            builder = builder.append_extra_attribute(LinkAttribute::NetNsFd(
-                file.as_raw_fd(),
-            ));
+            builder = builder
+                .append_attribute(LinkAttribute::NetNsFd(file.as_raw_fd()));
         }
         if let Some(v) = self.parentdev_name.as_deref() {
-            builder = builder.append_extra_attribute(
-                LinkAttribute::ParentDevName(v.to_string()),
-            );
+            builder = builder
+                .append_attribute(LinkAttribute::ParentDevName(v.to_string()));
         }
         Ok(builder.build())
     }
@@ -258,7 +252,7 @@ impl LinkBaseConf {
         name: &str,
     ) -> Result<u32, CliError> {
         let mut links =
-            handle.link().get().match_name(name.to_string()).execute();
+            handle.link().dump().match_name(name.to_string()).execute();
         let link = links.try_next().await?.ok_or_else(|| {
             CliError::from(format!("Device \"{name}\" does not exist"))
         })?;

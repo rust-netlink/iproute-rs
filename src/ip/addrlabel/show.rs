@@ -4,12 +4,9 @@ use std::collections::HashMap;
 
 use futures_util::TryStreamExt;
 use iproute_rs::{CanDisplay, CanOutput, CliColor, write_with_color};
-use rtnetlink::{
-    IpVersion,
-    packet_route::{
-        AddressFamily,
-        addrlabel::{AddrLabelAttribute, AddrLabelMessage},
-    },
+use rtnetlink::packet_route::{
+    AddressFamily,
+    addrlabel::{AddrLabelAttribute, AddrLabelMessage},
 };
 use serde::Serialize;
 
@@ -130,7 +127,7 @@ pub(crate) async fn handle_show(
     let (connection, handle, _) = rtnetlink::new_connection()?;
     tokio::spawn(connection);
 
-    let mut request = handle.addrlabel().get(IpVersion::V6);
+    let mut request = handle.addrlabel().dump();
     request.message_mut().header.family = resolve_family(preferred_family);
 
     let mut labels = request.execute();
